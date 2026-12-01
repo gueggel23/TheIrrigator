@@ -1,0 +1,284 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Neue Bewässerungssteuerung",
+        "data": {
+          "name": "Name"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Bewässerung einrichten",
+        "menu_options": {
+          "add_zones": "Zonen hinzufügen",
+          "edit_zone": "Zone bearbeiten",
+          "remove_zones": "Zonen entfernen",
+          "add_program": "Programm hinzufügen",
+          "edit_program": "Programm bearbeiten",
+          "remove_programs": "Programme entfernen",
+          "masters": "Hauptventil / Pumpe",
+          "settings": "Einstellungen"
+        }
+      },
+      "add_zones": {
+        "title": "Zonen hinzufügen",
+        "description": "Jede gewählte Entität (z. B. ein MySensors-Sprinkler-Schalter) wird eine Zone.",
+        "data": {
+          "entities": "Ventil-Ausgänge",
+          "duration": "Standard-Laufzeit",
+          "group": "Gruppe (Zonen einer Gruppe laufen nacheinander, P = parallel)",
+          "use_masters": "Hauptventil / Pumpe nutzen"
+        }
+      },
+      "edit_zone": {
+        "title": "Zone bearbeiten",
+        "data": {
+          "zone": "Zone"
+        }
+      },
+      "zone_form": {
+        "title": "Zone",
+        "data": {
+          "name": "Name",
+          "entity_id": "Ventil-Ausgang",
+          "duration": "Standard-Laufzeit",
+          "group": "Gruppe",
+          "ignore_rain": "Regenverzögerung ignorieren",
+          "masters": "Hauptventil / Pumpe"
+        }
+      },
+      "remove_zones": {
+        "title": "Zonen entfernen",
+        "data": {
+          "zones": "Zonen"
+        }
+      },
+      "edit_program": {
+        "title": "Programm bearbeiten",
+        "data": {
+          "program": "Programm"
+        }
+      },
+      "program_form": {
+        "title": "Programm",
+        "description": "Startzeiten kommagetrennt, z. B. 06:00, sunrise-30, sunset+15. Laufzeit 0 nimmt die Standard-Laufzeit jeder Zone.",
+        "data": {
+          "name": "Name",
+          "schedule": "Tage",
+          "weekdays": "Wochentage (weekly)",
+          "interval_days": "Alle n Tage (interval)",
+          "anchor": "Erster Tag (interval) / Datum (single)",
+          "monthday": "Tag im Monat (0 = letzter)",
+          "start_times": "Startzeiten",
+          "zones": "Zonen",
+          "duration": "Laufzeit pro Zone",
+          "use_weather": "Wasserlevel anwenden",
+          "repeat_count": "Wiederholungen",
+          "repeat_interval": "Minuten zwischen Wiederholungen",
+          "date_from": "Aktiv ab (MM-TT)",
+          "date_to": "Aktiv bis (MM-TT)"
+        }
+      },
+      "remove_programs": {
+        "title": "Programme entfernen",
+        "data": {
+          "programs": "Programme"
+        }
+      },
+      "masters": {
+        "title": "Hauptventil / Pumpe",
+        "description": "Master laufen, solange eine zugeordnete Zone läuft. Negativer Ein-Versatz startet früher, positiver Aus-Versatz läuft nach.",
+        "data": {
+          "m1_entity": "Master 1",
+          "m1_on_offset": "Master 1 Ein-Versatz",
+          "m1_off_offset": "Master 1 Aus-Versatz",
+          "m2_entity": "Master 2",
+          "m2_on_offset": "Master 2 Ein-Versatz",
+          "m2_off_offset": "Master 2 Aus-Versatz"
+        }
+      },
+      "settings": {
+        "title": "Einstellungen",
+        "data": {
+          "group_limits": "Zonen gleichzeitig je Gruppe (z. B. A=1, B=2)",
+          "max_parallel": "Max. Zonen gleichzeitig gesamt (0 = unbegrenzt)",
+          "station_delay": "Pause zwischen Zonen einer Gruppe",
+          "command_spacing": "Abstand zwischen Funkbefehlen",
+          "confirm_timeout": "Zeit bis zur Bestätigung durch den Knoten"
+        }
+      }
+    },
+    "error": {
+      "invalid_start_times": "Ungültige Startzeit.",
+      "invalid_mmdd": "Format MM-TT, z. B. 04-15.",
+      "invalid_group_limits": "Format A=1, B=2."
+    }
+  },
+  "entity": {
+    "button": {
+      "stop_all": {
+        "name": "Alles stoppen"
+      },
+      "run_program": {
+        "name": "{name} starten"
+      }
+    },
+    "number": {
+      "water_level": {
+        "name": "Wasserlevel"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "disabled": "Deaktiviert",
+          "paused": "Pausiert",
+          "watering": "Bewässert",
+          "rain_delay": "Regenverzögerung",
+          "idle": "Bereit"
+        }
+      },
+      "rain_delay": {
+        "name": "Regenverzögerung bis"
+      },
+      "next_run": {
+        "name": "{name} nächster Lauf"
+      }
+    },
+    "switch": {
+      "controller": {
+        "name": "Zeitpläne aktiv"
+      },
+      "program": {
+        "name": "{name}"
+      },
+      "zone_enabled": {
+        "name": "{name} aktiv"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_ambiguous": {
+      "message": "Several controllers exist, set config_entry_id."
+    },
+    "unknown_zone": {
+      "message": "Unknown zone: {zone}"
+    },
+    "unknown_program": {
+      "message": "Unknown program: {program}"
+    }
+  },
+  "issues": {
+    "output_not_confirmed": {
+      "title": "Ventil-Ausgang hat nicht geschaltet",
+      "description": "{entity_id} hat auch nach einem zweiten Versuch nicht den Zustand {wanted} gemeldet. Bitte Knoten und Funkverbindung prüfen."
+    }
+  },
+  "services": {
+    "run_program": {
+      "name": "Run program",
+      "description": "Queue a program now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "program": {
+          "name": "Program",
+          "description": "Program name or id."
+        },
+        "mode": {
+          "name": "Queue mode",
+          "description": "append, front or replace."
+        },
+        "scale": {
+          "name": "Scale",
+          "description": "Percent of the program's run times."
+        }
+      }
+    },
+    "run_zones": {
+      "name": "Run zones",
+      "description": "Queue zones now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zone valve entities, output entities or names."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "0 uses each zone's default."
+        },
+        "mode": {
+          "name": "Queue mode",
+          "description": "append, front or replace."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop",
+      "description": "Stop all runs, some zones or one program.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones to stop."
+        },
+        "program": {
+          "name": "Program",
+          "description": "Program to stop."
+        }
+      }
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Close all zones and shift the queue.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Pause length."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "End a pause now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        }
+      }
+    },
+    "set_rain_delay": {
+      "name": "Set rain delay",
+      "description": "Skip scheduled runs for some hours; 0 cancels.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "hours": {
+          "name": "Hours",
+          "description": "Delay length."
+        }
+      }
+    }
+  }
+}

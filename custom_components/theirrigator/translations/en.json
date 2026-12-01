@@ -1,0 +1,284 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "New irrigation controller",
+        "data": {
+          "name": "Name"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Irrigation setup",
+        "menu_options": {
+          "add_zones": "Add zones",
+          "edit_zone": "Edit a zone",
+          "remove_zones": "Remove zones",
+          "add_program": "Add a program",
+          "edit_program": "Edit a program",
+          "remove_programs": "Remove programs",
+          "masters": "Master valve / pump",
+          "settings": "Settings"
+        }
+      },
+      "add_zones": {
+        "title": "Add zones",
+        "description": "Each selected entity (e.g. a MySensors sprinkler switch) becomes one zone.",
+        "data": {
+          "entities": "Valve outputs",
+          "duration": "Default run time",
+          "group": "Group (zones of one group run one after another, P = parallel)",
+          "use_masters": "Use master valves / pump"
+        }
+      },
+      "edit_zone": {
+        "title": "Edit a zone",
+        "data": {
+          "zone": "Zone"
+        }
+      },
+      "zone_form": {
+        "title": "Zone",
+        "data": {
+          "name": "Name",
+          "entity_id": "Valve output",
+          "duration": "Default run time",
+          "group": "Group",
+          "ignore_rain": "Ignore rain delay",
+          "masters": "Master valves / pump"
+        }
+      },
+      "remove_zones": {
+        "title": "Remove zones",
+        "data": {
+          "zones": "Zones"
+        }
+      },
+      "edit_program": {
+        "title": "Edit a program",
+        "data": {
+          "program": "Program"
+        }
+      },
+      "program_form": {
+        "title": "Program",
+        "description": "Start times: comma separated, e.g. 06:00, sunrise-30, sunset+15. Run time 0 uses each zone's default.",
+        "data": {
+          "name": "Name",
+          "schedule": "Days",
+          "weekdays": "Weekdays (weekly)",
+          "interval_days": "Every n days (interval)",
+          "anchor": "First day (interval) / date (single)",
+          "monthday": "Day of month (0 = last)",
+          "start_times": "Start times",
+          "zones": "Zones",
+          "duration": "Run time per zone",
+          "use_weather": "Apply water level",
+          "repeat_count": "Repeats",
+          "repeat_interval": "Minutes between repeats",
+          "date_from": "Active from (MM-DD)",
+          "date_to": "Active until (MM-DD)"
+        }
+      },
+      "remove_programs": {
+        "title": "Remove programs",
+        "data": {
+          "programs": "Programs"
+        }
+      },
+      "masters": {
+        "title": "Master valve / pump",
+        "description": "Masters run while any assigned zone runs. Negative on-offset starts them earlier, positive off-offset keeps them on longer.",
+        "data": {
+          "m1_entity": "Master 1",
+          "m1_on_offset": "Master 1 on-offset",
+          "m1_off_offset": "Master 1 off-offset",
+          "m2_entity": "Master 2",
+          "m2_on_offset": "Master 2 on-offset",
+          "m2_off_offset": "Master 2 off-offset"
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "data": {
+          "group_limits": "Zones at once per group (e.g. A=1, B=2)",
+          "max_parallel": "Max zones at once overall (0 = no limit)",
+          "station_delay": "Pause between zones of a group",
+          "command_spacing": "Gap between radio commands",
+          "confirm_timeout": "Time until a node must confirm"
+        }
+      }
+    },
+    "error": {
+      "invalid_start_times": "Invalid start time.",
+      "invalid_mmdd": "Use MM-DD, e.g. 04-15.",
+      "invalid_group_limits": "Use the form A=1, B=2."
+    }
+  },
+  "entity": {
+    "button": {
+      "stop_all": {
+        "name": "Stop all"
+      },
+      "run_program": {
+        "name": "Run {name}"
+      }
+    },
+    "number": {
+      "water_level": {
+        "name": "Water level"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status",
+        "state": {
+          "disabled": "Disabled",
+          "paused": "Paused",
+          "watering": "Watering",
+          "rain_delay": "Rain delay",
+          "idle": "Idle"
+        }
+      },
+      "rain_delay": {
+        "name": "Rain delay until"
+      },
+      "next_run": {
+        "name": "{name} next run"
+      }
+    },
+    "switch": {
+      "controller": {
+        "name": "Schedules enabled"
+      },
+      "program": {
+        "name": "{name}"
+      },
+      "zone_enabled": {
+        "name": "{name} enabled"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_ambiguous": {
+      "message": "Several controllers exist, set config_entry_id."
+    },
+    "unknown_zone": {
+      "message": "Unknown zone: {zone}"
+    },
+    "unknown_program": {
+      "message": "Unknown program: {program}"
+    }
+  },
+  "issues": {
+    "output_not_confirmed": {
+      "title": "Valve output did not switch",
+      "description": "{entity_id} did not report state {wanted} after a retry. Check the node and its radio link."
+    }
+  },
+  "services": {
+    "run_program": {
+      "name": "Run program",
+      "description": "Queue a program now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "program": {
+          "name": "Program",
+          "description": "Program name or id."
+        },
+        "mode": {
+          "name": "Queue mode",
+          "description": "append, front or replace."
+        },
+        "scale": {
+          "name": "Scale",
+          "description": "Percent of the program's run times."
+        }
+      }
+    },
+    "run_zones": {
+      "name": "Run zones",
+      "description": "Queue zones now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zone valve entities, output entities or names."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "0 uses each zone's default."
+        },
+        "mode": {
+          "name": "Queue mode",
+          "description": "append, front or replace."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop",
+      "description": "Stop all runs, some zones or one program.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones to stop."
+        },
+        "program": {
+          "name": "Program",
+          "description": "Program to stop."
+        }
+      }
+    },
+    "pause": {
+      "name": "Pause",
+      "description": "Close all zones and shift the queue.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Pause length."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "End a pause now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        }
+      }
+    },
+    "set_rain_delay": {
+      "name": "Set rain delay",
+      "description": "Skip scheduled runs for some hours; 0 cancels.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "hours": {
+          "name": "Hours",
+          "description": "Delay length."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,91 @@
+run_program:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: theirrigator
+    program:
+      required: true
+      selector:
+        text:
+    mode:
+      default: append
+      selector:
+        select:
+          options: [append, front, replace]
+    scale:
+      default: 100
+      selector:
+        number:
+          min: 0
+          max: 500
+          unit_of_measurement: "%"
+run_zones:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: theirrigator
+    zones:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    minutes:
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 1080
+          step: 0.5
+          unit_of_measurement: min
+    mode:
+      default: append
+      selector:
+        select:
+          options: [append, front, replace]
+stop:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: theirrigator
+    zones:
+      selector:
+        entity:
+          multiple: true
+    program:
+      selector:
+        text:
+pause:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: theirrigator
+    minutes:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+resume:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: theirrigator
+set_rain_delay:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: theirrigator
+    hours:
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 720
+          unit_of_measurement: h
