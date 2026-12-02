@@ -10,7 +10,7 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/gueggel23/TheIrrigator/issues",
   "requirements": [],
-  "version": "0.4.1",
+  "version": "0.4.2",
   "after_dependencies": [
     "frontend",
     "http",

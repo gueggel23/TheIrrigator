@@ -50,6 +50,8 @@ class ZoneValve(SprinklerEntity, ValveEntity):
             "default_duration": zone.duration,
             "enabled": zone.enabled,
             "remaining": runner.remaining(self.zone_id, dt_util.utcnow()),
+            # Time still owed to a run a pause interrupted; it resumes after the pause.
+            "paused_remaining": runner.interrupted(self.zone_id),
             "deficit": round(self.manager.controller.deficits.get(self.zone_id, 0.0), 1),
             "expected_flow": self.manager.flow.learned.get(self.zone_id),
             "grow_in_until": self.manager.controller.grow_in.get(self.zone_id),

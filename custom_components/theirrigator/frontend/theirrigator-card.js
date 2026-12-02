@@ -10,7 +10,8 @@ const T = {
     deficit: "Defizit", flowAlarm: "Durchflussalarm", none: "kein Termin", eto: "ETo gestern",
     notFound: "Keine TheIrrigator-Steuerung gefunden. Bitte `entity` auf den Status-Sensor setzen.",
     src_cistern: "Zisterne", src_mains: "Netzwasser", src_empty: "Zisterne leer", src_none: "",
-    cost: "Wasserkosten", winter: "Winterbetrieb",
+    cost: "Wasserkosten", winter: "Winterbetrieb", until: "bis", pausedLeft: "pausiert, noch",
+    start: "Starten", stopZone: "Stoppen", cancel: "Aus Warteschlange nehmen",
   },
   en: {
     idle: "Idle", watering: "Watering", paused: "Paused", rain_delay: "Rain delay",
@@ -20,7 +21,8 @@ const T = {
     deficit: "Deficit", flowAlarm: "Flow alarm", none: "nothing planned", eto: "ETo yesterday",
     notFound: "No TheIrrigator controller found. Set `entity` to its status sensor.",
     src_cistern: "Cistern", src_mains: "Mains", src_empty: "Cistern empty", src_none: "",
-    cost: "Water cost", winter: "Winter mode",
+    cost: "Water cost", winter: "Winter mode", until: "until", pausedLeft: "paused,",
+    start: "Start", stopZone: "Stop", cancel: "Remove from queue",
   },
 };
 
@@ -158,6 +160,7 @@ class TheIrrigatorCard extends HTMLElement {
       // Prefer the absolute end time; fall back to the snapshot for older backends.
       const ends = open && a.ends_at ? Date.parse(a.ends_at) : NaN;
       if (open) info = `${this._t("open")} ${mmss(Number.isNaN(ends) ? a.remaining : (ends - now) / 1000)}`;
+      else if (a.paused_remaining > 0) info = `${this._t("pausedLeft")} ${mmss(a.paused_remaining)}`;
       else if (queued) info = `${this._t("queued")} ${new Date(a.queued).toLocaleTimeString(hass.language, { hour: "2-digit", minute: "2-digit" })}`;
       const d = c.deficits[a.zone_id];
       const cap = d ? d.attributes.capacity : 0;
@@ -168,7 +171,7 @@ class TheIrrigatorCard extends HTMLElement {
           <div class="mark" style="left:${trig}%"></div></div>` : "";
       return `<div class="zone ${open ? "on" : ""}">
         <button class="dot" data-action="${open || queued ? "close" : "open"}" data-entity="${esc(id)}"
-          title="${open ? "close" : "open"}">${open ? "■" : "▶"}</button>
+          title="${esc(this._t(open ? "stopZone" : queued ? "cancel" : "start"))}">${open ? "■" : queued ? "✕" : "▶"}</button>
         <span class="name">${esc(a.friendly_name?.replace(title, "").trim() || id)}</span>
         <span class="muted"${Number.isNaN(ends) ? "" : ` data-ends="${ends}"`}>${esc(info)}</span>${bar}</div>`;
     }).join("");
@@ -176,6 +179,10 @@ class TheIrrigatorCard extends HTMLElement {
     const reasons = restricted && restricted.state === "on" ? restricted.attributes.reasons || [] : [];
     const alarms = flowAlarm && flowAlarm.state === "on" ? flowAlarm.attributes.alarms || [] : [];
     const paused = state === "paused";
+    const pausedUntil = paused && status.attributes.paused_until ? new Date(status.attributes.paused_until) : null;
+    const chip = pausedUntil && !Number.isNaN(pausedUntil.getTime())
+      ? `${this._t("paused")} ${this._t("until")} ${pausedUntil.toLocaleTimeString(hass.language, { hour: "2-digit", minute: "2-digit" })}`
+      : this._t(state);
 
     this.shadowRoot.innerHTML = `
       <style>
@@ -204,7 +211,7 @@ class TheIrrigatorCard extends HTMLElement {
       </style>
       <ha-card>
         <div class="head"><span class="title">${esc(title)}</span>
-          <span class="chip ${esc(state)}">${esc(this._t(state))}</span></div>
+          <span class="chip ${esc(state)}">${esc(chip)}</span></div>
         ${reasons.map((r) => `<div class="warn">${esc(r)}</div>`).join("")}
         ${alarms.map((a) => `<div class="warn err">${esc(this._t("flowAlarm"))}: ${esc(a.kind)} ${esc((a.names || []).join(", "))} (${esc(a.measured)} L/min)</div>`).join("")}
         <div class="meta">
