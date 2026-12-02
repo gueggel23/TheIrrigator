@@ -58,6 +58,10 @@ class ZoneValve(SprinklerEntity, ValveEntity):
             attrs["program_id"] = item.program_id
             attrs["queued" if item.state is ItemState.PENDING else "started"] = item.start
             attrs["ends"] = item.end
+            if item.state is ItemState.RUNNING and item.end:
+                # Absolute end time so the card can count down on its own;
+                # "remaining" is only correct at the moment the state is written.
+                attrs["ends_at"] = item.end.isoformat()
         return attrs
 
     async def async_open_valve(self) -> None:

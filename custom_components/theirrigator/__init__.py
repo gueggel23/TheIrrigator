@@ -202,7 +202,14 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     path = Path(__file__).parent / "frontend" / "theirrigator-card.js"
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(path), False)])
     if "frontend" in hass.config.components:
-        add_extra_js_url(hass, CARD_URL)
+        # Version query so browsers fetch the new card after an update.
+        add_extra_js_url(hass, f"{CARD_URL}?v={await _async_version(hass)}")
+
+
+async def _async_version(hass: HomeAssistant) -> str:
+    from homeassistant.loader import async_get_integration
+
+    return str((await async_get_integration(hass, DOMAIN)).version or "0")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) -> bool:
