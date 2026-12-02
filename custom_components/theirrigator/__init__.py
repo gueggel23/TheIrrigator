@@ -13,10 +13,10 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, PLATFORMS
-
-CARD_URL = f"/{DOMAIN}/theirrigator-card.js"
 from .core.models import QueueMode
 from .manager import SprinklerManager
+
+CARD_URL = f"/{DOMAIN}/theirrigator-card.js"
 
 type SprinklerConfigEntry = ConfigEntry[SprinklerManager]
 

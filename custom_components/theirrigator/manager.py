@@ -53,15 +53,6 @@ from .core.controller import Controller, ControllerConfig
 from .core.flow import AlarmKind, FlowMonitor, FlowSettings
 from .core.models import Master, Program, QueueMode, StartKind, Zone
 from .driver import EntityDriver
-
-CONF_FLOW = "flow"
-CONF_FLOW_SENSOR = "flow_sensor"
-CONF_TOLERANCE = "tolerance"
-CONF_SETTLE = "settle"
-CONF_LEAK_THRESHOLD = "leak_threshold"
-CONF_STOP_ON_HIGH = "stop_on_high"
-FLOW_INTERVAL = timedelta(seconds=15)
-EVENT_FLOW_ALARM = f"{DOMAIN}_flow_alarm"
 from .weather import (
     CONF_AUTO_WATER_LEVEL,
     CONF_ELEVATION,
@@ -72,6 +63,15 @@ from .weather import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+CONF_FLOW = "flow"
+CONF_FLOW_SENSOR = "flow_sensor"
+CONF_TOLERANCE = "tolerance"
+CONF_SETTLE = "settle"
+CONF_LEAK_THRESHOLD = "leak_threshold"
+CONF_STOP_ON_HIGH = "stop_on_high"
+FLOW_INTERVAL = timedelta(seconds=15)
+EVENT_FLOW_ALARM = f"{DOMAIN}_flow_alarm"
 
 
 def build_config(
