@@ -102,9 +102,11 @@ async def test_services_run_pause_stop(hass, entry, freezer):
     await hass.async_block_till_done()
     assert not on(hass, "input_boolean.z2")
     assert hass.states.get("sensor.garten_status").state == "paused"
+    assert hass.states.get("valve.garten_beet").attributes["paused_remaining"] == 60
     await hass.services.async_call(DOMAIN, "resume", {}, blocking=True)
     await hass.async_block_till_done()
     assert on(hass, "input_boolean.z2")
+    assert hass.states.get("valve.garten_beet").attributes["paused_remaining"] == 0
     await hass.services.async_call(DOMAIN, "stop", {}, blocking=True)
     await hass.async_block_till_done()
     assert not on(hass, "input_boolean.z2") and not on(hass, "input_boolean.pump")
@@ -277,3 +279,28 @@ async def test_config_and_options_flow(hass: HomeAssistant):
     assert hass.states.get("button.garten_abends_starten") or hass.states.get(
         "button.garten_run_abends"
     )
+
+
+async def test_pause_runs_out_and_resumes_with_remaining_time(hass, entry, freezer):
+    events = []
+    for kind in ("zone_started", "zone_finished"):
+        hass.bus.async_listen(
+            f"{DOMAIN}_{kind}",
+            lambda e, k=kind: events.append(k) if e.data["zone_id"] == "z2" else None,
+        )
+    await hass.services.async_call(
+        DOMAIN, "run_zones", {"zones": ["valve.garten_beet"], "minutes": 1}, blocking=True
+    )
+    await hass.async_block_till_done()
+    await tick(hass, freezer, 20)
+    await hass.services.async_call(DOMAIN, "pause", {"minutes": 2}, blocking=True)
+    await hass.async_block_till_done()
+    assert not on(hass, "input_boolean.z2") and not on(hass, "input_boolean.pump")
+    assert hass.states.get("valve.garten_beet").attributes["paused_remaining"] == 40
+    assert events == ["zone_started", "zone_finished"]
+    await tick(hass, freezer, 121)
+    assert on(hass, "input_boolean.z2") and on(hass, "input_boolean.pump")
+    assert hass.states.get("sensor.garten_status").state == "watering"
+    await tick(hass, freezer, 40)
+    assert not on(hass, "input_boolean.z2")
+    assert events == ["zone_started", "zone_finished", "zone_started", "zone_finished"]

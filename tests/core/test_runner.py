@@ -88,6 +88,32 @@ def test_pause_and_resume_keep_remaining_time():
     assert r.remaining("a", at(340)) == 30
 
 
+def test_pause_reports_finish_and_interrupted_time():
+    r = Runner(zones(("a", "A"), ("b", "A")))
+    r.add([RunRequest("a", 60), RunRequest("b", 60)], T0, QueueMode.APPEND)
+    r.advance(T0)
+    events = r.pause(at(20), 300)
+    assert [(e.kind, e.zone_id) for e in events] == [("zone_finished", "a")]
+    assert r.watered == [("a", 20.0)]
+    assert r.interrupted("a") == 40 and r.interrupted("b") == 0
+    # The interrupted run survives a restart during the pause.
+    r2 = Runner(zones(("a", "A"), ("b", "A")))
+    r2.restore(r.to_dict(), at(30))
+    assert r2.interrupted("a") == 40 and r2.is_paused(at(30))
+    started = r2.advance(at(320))
+    assert [(e.kind, e.zone_id) for e in started] == [("zone_started", "a")]
+    assert r2.interrupted("a") == 0 and r2.remaining("a", at(320)) == 40
+
+
+def test_pause_after_run_should_have_ended_counts_no_extra_water():
+    r = Runner(zones(("a", "A")))
+    r.add([RunRequest("a", 60)], T0, QueueMode.APPEND)
+    r.advance(T0)
+    r.pause(at(61), 300)  # the finish was not processed yet
+    assert r.watered == [("a", 60.0)]
+    assert r.interrupted("a") == 0 and not r.active
+
+
 def test_master_offsets():
     zs = zones(("a", "A", "pump"), ("b", "A"))
     r = Runner(zs, masters={"pump": Master("pump", "switch.pump", on_offset=-5, off_offset=10)})

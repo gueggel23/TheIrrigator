@@ -53,6 +53,7 @@ from .const import (
 from .core.controller import Controller, ControllerConfig
 from .core.flow import AlarmKind, FlowMonitor, FlowSettings
 from .core.models import Master, Program, QueueMode, StartKind, Zone
+from .core.runner import Event
 from .core.season import (
     MAINS_MASTER,
     SeasonConfig,
@@ -344,14 +345,19 @@ class SprinklerManager:
 
     # ---- core loop -------------------------------------------------------
 
-    async def async_update(self) -> None:
+    async def async_update(self, command: Callable[[datetime], list[Event]] | None = None) -> None:
         # Output commands are spaced out, so updates must not interleave.
         async with self._update_lock:
-            await self._async_update()
+            await self._async_update(command)
 
-    async def _async_update(self) -> None:
+    async def _async_update(self, command: Callable[[datetime], list[Event]] | None = None) -> None:
         now = dt_util.utcnow()
-        for event in self.controller.advance(now):
+        events = self.controller.advance(now)
+        if command is not None:
+            # Run after advance so the command sees an up-to-date queue.
+            events += command(now)
+            events += self.controller.advance(now)
+        for event in events:
             zone = self.zones.get(event.zone_id)
             self.hass.bus.async_fire(
                 EVENT_ZONE_STARTED if event.kind == "zone_started" else EVENT_ZONE_FINISHED,
@@ -427,8 +433,7 @@ class SprinklerManager:
         await self.async_update()
 
     async def async_pause(self, seconds: int) -> None:
-        self.controller.runner.pause(dt_util.utcnow(), seconds)
-        await self.async_update()
+        await self.async_update(lambda now: self.controller.runner.pause(now, seconds))
 
     async def async_resume(self) -> None:
         self.controller.runner.resume(dt_util.utcnow())

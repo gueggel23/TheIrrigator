@@ -38,6 +38,8 @@ class QueueItem:
     start: datetime | None = None
     end: datetime | None = None
     state: ItemState = ItemState.PENDING
+    # Set when a pause interrupted this run; `duration` is then what is left.
+    interrupted: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +50,7 @@ class QueueItem:
             "start": self.start.isoformat() if self.start else None,
             "end": self.end.isoformat() if self.end else None,
             "state": self.state.value,
+            "interrupted": self.interrupted,
         }
 
     @classmethod
@@ -60,6 +63,7 @@ class QueueItem:
             start=datetime.fromisoformat(data["start"]) if data.get("start") else None,
             end=datetime.fromisoformat(data["end"]) if data.get("end") else None,
             state=ItemState(data.get("state", ItemState.PENDING)),
+            interrupted=bool(data.get("interrupted", False)),
         )
 
 
@@ -107,6 +111,13 @@ class Runner:
         for i in self.items:
             if i.zone_id == zone_id and i.state is ItemState.RUNNING and i.end:
                 return max(0, int((i.end - now).total_seconds()))
+        return 0
+
+    def interrupted(self, zone_id: str) -> int:
+        """Seconds still to water for a run a pause interrupted, else 0."""
+        for i in self.items:
+            if i.zone_id == zone_id and i.state is ItemState.PENDING and i.interrupted:
+                return i.duration
         return 0
 
     def item_for(self, zone_id: str) -> QueueItem | None:
@@ -200,28 +211,32 @@ class Runner:
             self.paused_until = None
         self._reschedule(now)
 
-    def pause(self, now: datetime, seconds: int) -> None:
-        """Close running zones and push the whole queue back by `seconds`."""
-        running = [i for i in self.items if i.state is ItemState.RUNNING]
-        for i in running:
-            left = int((i.end - now).total_seconds()) if i.end else 0
+    def pause(self, now: datetime, seconds: int) -> list[Event]:
+        """Close running zones and push the whole queue back by `seconds`.
+
+        Returns a `zone_finished` event for every zone that was closed, so a
+        zone's start and finish events stay paired across a pause.
+        """
+        events: list[Event] = []
+        for i in [i for i in self.items if i.state is ItemState.RUNNING]:
+            start = i.start or now
+            ran = min(i.duration, max(0, int((now - start).total_seconds())))
+            left = i.duration - ran
             # The part already watered stays as a finished item for history.
             done = QueueItem(
-                next(self._uids),
-                i.zone_id,
-                i.duration - left,
-                i.program_id,
-                i.start,
-                now,
-                ItemState.DONE,
+                next(self._uids), i.zone_id, ran, i.program_id, start, now, ItemState.DONE
             )
             self.items.insert(self.items.index(i), done)
-            self.watered.append((i.zone_id, float(i.duration - left)))
-            i.duration, i.state, i.start, i.end = left, ItemState.PENDING, None, None
+            self.watered.append((i.zone_id, float(ran)))
+            events.append(Event("zone_finished", i.zone_id, i.program_id, now))
             if left <= 0:
                 self.items.remove(i)
+                continue
+            i.duration, i.state, i.start, i.end = left, ItemState.PENDING, None, None
+            i.interrupted = True
         self.paused_until = now + timedelta(seconds=max(0, seconds))
         self._reschedule(now)
+        return events
 
     def resume(self, now: datetime) -> None:
         self.paused_until = None
@@ -245,6 +260,7 @@ class Runner:
                         i.state = ItemState.DONE
                         continue
                     i.state = ItemState.RUNNING
+                    i.interrupted = False
                     events.append(Event("zone_started", i.zone_id, i.program_id, i.start))
         self._purge(now)
         return events
