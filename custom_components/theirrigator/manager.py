@@ -5,12 +5,18 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    SUN_EVENT_SUNRISE,
+    SUN_EVENT_SUNSET,
+    UnitOfVolumeFlowRate,
+)
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
@@ -21,6 +27,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import VolumeFlowRateConverter
 
 from .const import (
     CONF_COMMAND_SPACING,
@@ -43,6 +50,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .core.controller import Controller, ControllerConfig
+from .core.flow import AlarmKind, FlowMonitor, FlowSettings
 from .core.models import Master, Program, QueueMode, StartKind, Zone
 from .driver import EntityDriver
 from .weather import (
@@ -55,6 +63,15 @@ from .weather import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+CONF_FLOW = "flow"
+CONF_FLOW_SENSOR = "flow_sensor"
+CONF_TOLERANCE = "tolerance"
+CONF_SETTLE = "settle"
+CONF_LEAK_THRESHOLD = "leak_threshold"
+CONF_STOP_ON_HIGH = "stop_on_high"
+FLOW_INTERVAL = timedelta(seconds=15)
+EVENT_FLOW_ALARM = f"{DOMAIN}_flow_alarm"
 
 
 def build_config(
@@ -89,6 +106,15 @@ class SprinklerManager:
             self._sun,
         )
         self.weather = WeatherCollector(hass, self.controller, entry.options.get(CONF_WEATHER, {}))
+        flow = entry.options.get(CONF_FLOW, {})
+        self.flow_conf = flow
+        self.flow = FlowMonitor(
+            FlowSettings(
+                tolerance=float(flow.get(CONF_TOLERANCE, 30)) / 100,
+                settle=int(flow.get(CONF_SETTLE, 60)),
+                leak_threshold=float(flow.get(CONF_LEAK_THRESHOLD, 0.5)),
+            )
+        )
         self.driver = EntityDriver(
             hass,
             int(settings.get(CONF_COMMAND_SPACING, DEFAULT_COMMAND_SPACING)),
@@ -140,6 +166,7 @@ class SprinklerManager:
         if (data := await self.store.async_load()) is not None:
             self.controller.restore(data, now)
             self.weather.restore(data.get("weather_today"))
+            self.flow.restore(data.get("flow"))
         self.controller.last_check = now
         # Assume every output may be in any state after a restart: resync all.
         self._applied = {}
@@ -150,6 +177,10 @@ class SprinklerManager:
             async_track_time_change(self.hass, self._sample, hour=0, minute=0, second=30)
         )
         self.weather.sample(now)
+        if self.flow_conf.get(CONF_FLOW_SENSOR):
+            self._unsubs.append(
+                async_track_time_interval(self.hass, self._flow_sample, FLOW_INTERVAL)
+            )
         await self.async_update()
 
     async def async_stop(self) -> None:
@@ -162,7 +193,70 @@ class SprinklerManager:
         await self.store.async_save(self._state_to_save())
 
     def _state_to_save(self) -> dict[str, Any]:
-        return {**self.controller.to_dict(), "weather_today": self.weather.to_dict()}
+        return {
+            **self.controller.to_dict(),
+            "weather_today": self.weather.to_dict(),
+            "flow": self.flow.to_dict(),
+        }
+
+    # ---- flow --------------------------------------------------------------
+
+    def flow_rate(self) -> float | None:
+        """Measured flow in L/min, or None when the sensor has no value."""
+        entity_id = self.flow_conf.get(CONF_FLOW_SENSOR)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None:
+            return None
+        try:
+            value = float(state.state)
+        except ValueError:
+            return None
+        unit = (
+            state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or UnitOfVolumeFlowRate.LITERS_PER_MINUTE
+        )
+        try:
+            return VolumeFlowRateConverter.convert(
+                value, unit, UnitOfVolumeFlowRate.LITERS_PER_MINUTE
+            )
+        except HomeAssistantError:
+            return value
+
+    async def _flow_sample(self, _now: datetime) -> None:
+        now = dt_util.utcnow()
+        before = set(self.flow.alarms)
+        raised = self.flow.step(now, self.flow_rate(), self.controller.runner.open_zones())
+        for alarm in raised:
+            names = [self.zones[z].name for z in alarm.zones if z in self.zones]
+            self.hass.bus.async_fire(EVENT_FLOW_ALARM, {**alarm.to_dict(), "names": names})
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"flow_{alarm.kind.value}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=f"flow_{alarm.kind.value}",
+                translation_placeholders={
+                    "zones": ", ".join(names) or "-",
+                    "measured": f"{alarm.measured:.1f}",
+                    "expected": f"{alarm.expected:.1f}" if alarm.expected is not None else "-",
+                },
+            )
+            if alarm.kind is AlarmKind.HIGH and self.flow_conf.get(CONF_STOP_ON_HIGH, True):
+                _LOGGER.error("High flow on %s, stopping", names)
+                for zone_id in alarm.zones:
+                    self.controller.runner.stop(now, zone_id=zone_id)
+        for kind in before - set(self.flow.alarms):
+            ir.async_delete_issue(self.hass, DOMAIN, f"flow_{kind.value}")
+        await self.async_update()
+
+    async def async_flow_reset(self, zone_ids: list[str] | None, alarms_only: bool) -> None:
+        for kind in list(self.flow.alarms):
+            ir.async_delete_issue(self.hass, DOMAIN, f"flow_{kind.value}")
+        self.flow.clear()
+        if not alarms_only:
+            for zone_id in zone_ids or [None]:
+                self.flow.forget(zone_id)
+        await self.async_update()
 
     async def _sample(self, _now: datetime) -> None:
         self.weather.sample(dt_util.utcnow())

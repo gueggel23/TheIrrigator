@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -13,6 +15,8 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN, PLATFORMS
 from .core.models import QueueMode
 from .manager import SprinklerManager
+
+CARD_URL = f"/{DOMAIN}/theirrigator-card.js"
 
 type SprinklerConfigEntry = ConfigEntry[SprinklerManager]
 
@@ -49,6 +53,13 @@ SCHEMA_PAUSE = vol.Schema(
     {**BASE, vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(0, 1440))}
 )
 SCHEMA_PLAIN = vol.Schema(BASE)
+SCHEMA_RESET_FLOW = vol.Schema(
+    {
+        **BASE,
+        vol.Optional("zones"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("alarms_only", default=True): cv.boolean,
+    }
+)
 SCHEMA_DEFICIT = vol.Schema(
     {
         **BASE,
@@ -149,7 +160,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         m = _manager(hass, call)
         await m.async_set_deficit(_zone_ids(hass, m, call.data["zones"]), call.data["mm"])
 
+    async def reset_flow(call: ServiceCall) -> None:
+        m = _manager(hass, call)
+        zones = _zone_ids(hass, m, call.data.get("zones", [])) or None
+        await m.async_flow_reset(zones, call.data["alarms_only"])
+
     for name, handler, schema in (
+        ("reset_flow", reset_flow, SCHEMA_RESET_FLOW),
         ("set_water_deficit", set_water_deficit, SCHEMA_DEFICIT),
         ("run_program", run_program, SCHEMA_RUN_PROGRAM),
         ("run_zones", run_zones, SCHEMA_RUN_ZONES),
@@ -162,7 +179,22 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def _async_register_card(hass: HomeAssistant) -> None:
+    """Serve the Lovelace card and load it in the frontend (once)."""
+    if hass.data.get(f"{DOMAIN}_card") or "http" not in hass.config.components:
+        return
+    hass.data[f"{DOMAIN}_card"] = True
+    from homeassistant.components.frontend import add_extra_js_url
+    from homeassistant.components.http import StaticPathConfig
+
+    path = Path(__file__).parent / "frontend" / "theirrigator-card.js"
+    await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(path), False)])
+    if "frontend" in hass.config.components:
+        add_extra_js_url(hass, CARD_URL)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: SprinklerConfigEntry) -> bool:
+    await _async_register_card(hass)
     manager = SprinklerManager(hass, entry)
     entry.runtime_data = manager
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

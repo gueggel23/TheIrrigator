@@ -23,7 +23,8 @@
           "masters": "Master valve / pump",
           "settings": "Settings",
           "weather": "Weather and water balance",
-          "restrictions": "Restrictions"
+          "restrictions": "Restrictions",
+          "flow": "Flow and leak detection"
         }
       },
       "add_zones": {
@@ -149,6 +150,17 @@
           "skip_max_wind": "Skip above wind",
           "rules": "Custom rules"
         }
+      },
+      "flow": {
+        "title": "Flow and leak detection",
+        "description": "Each zone's normal flow is learned from runs where it runs alone. Deviations then raise an alarm.",
+        "data": {
+          "flow_sensor": "Flow sensor",
+          "tolerance": "Allowed deviation",
+          "settle": "Settle time after opening",
+          "leak_threshold": "Leak alarm above (all zones closed)",
+          "stop_on_high": "Stop zone on high flow"
+        }
       }
     },
     "error": {
@@ -195,6 +207,12 @@
       },
       "deficit": {
         "name": "{name} water deficit"
+      },
+      "zone_volume": {
+        "name": "{name} water used"
+      },
+      "total_volume": {
+        "name": "Total water used"
       }
     },
     "switch": {
@@ -211,6 +229,14 @@
     "binary_sensor": {
       "restricted": {
         "name": "Restricted"
+      },
+      "flow_alarm": {
+        "name": "Flow alarm"
+      }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Watering schedule"
       }
     }
   },
@@ -229,6 +255,18 @@
     "output_not_confirmed": {
       "title": "Valve output did not switch",
       "description": "{entity_id} did not report state {wanted} after a retry. Check the node and its radio link."
+    },
+    "flow_high_flow": {
+      "title": "Flow too high",
+      "description": "Zones {zones}: {measured} L/min instead of {expected} L/min. Possible burst pipe or broken head."
+    },
+    "flow_low_flow": {
+      "title": "Flow too low",
+      "description": "Zones {zones}: {measured} L/min instead of {expected} L/min. Valve not opening or filter clogged."
+    },
+    "flow_leak": {
+      "title": "Leak detected",
+      "description": "{measured} L/min flowing while all zones are closed."
     }
   },
   "services": {
@@ -347,6 +385,24 @@
         "mm": {
           "name": "Deficit",
           "description": "Missing water in mm; 0 = soil full."
+        }
+      }
+    },
+    "reset_flow": {
+      "name": "Reset flow",
+      "description": "Clear flow alarms; optionally forget learned flows (after changing nozzles).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones to forget (empty = all)."
+        },
+        "alarms_only": {
+          "name": "Alarms only",
+          "description": "Keep learned flows, only clear alarms."
         }
       }
     }

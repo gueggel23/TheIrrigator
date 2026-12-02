@@ -23,7 +23,8 @@
           "masters": "Hauptventil / Pumpe",
           "settings": "Einstellungen",
           "weather": "Wetter und Wasserbilanz",
-          "restrictions": "Sperrregeln"
+          "restrictions": "Sperrregeln",
+          "flow": "Durchfluss und Leckerkennung"
         }
       },
       "add_zones": {
@@ -149,6 +150,17 @@
           "skip_max_wind": "Auslassen ab Wind",
           "rules": "Eigene Regeln"
         }
+      },
+      "flow": {
+        "title": "Durchfluss und Leckerkennung",
+        "description": "Der normale Durchfluss jeder Zone wird bei Läufen gelernt, in denen sie allein läuft. Danach lösen Abweichungen einen Alarm aus.",
+        "data": {
+          "flow_sensor": "Durchflusssensor",
+          "tolerance": "Erlaubte Abweichung",
+          "settle": "Einschwingzeit nach Ventilöffnung",
+          "leak_threshold": "Leckalarm ab (alle Zonen zu)",
+          "stop_on_high": "Zone bei Rohrbruch-Verdacht stoppen"
+        }
       }
     },
     "error": {
@@ -195,6 +207,12 @@
       },
       "deficit": {
         "name": "{name} Wasserdefizit"
+      },
+      "zone_volume": {
+        "name": "{name} Wasserverbrauch"
+      },
+      "total_volume": {
+        "name": "Wasserverbrauch gesamt"
       }
     },
     "switch": {
@@ -211,6 +229,14 @@
     "binary_sensor": {
       "restricted": {
         "name": "Sperre aktiv"
+      },
+      "flow_alarm": {
+        "name": "Durchflussalarm"
+      }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Bewässerungsplan"
       }
     }
   },
@@ -229,6 +255,18 @@
     "output_not_confirmed": {
       "title": "Ventil-Ausgang hat nicht geschaltet",
       "description": "{entity_id} hat auch nach einem zweiten Versuch nicht den Zustand {wanted} gemeldet. Bitte Knoten und Funkverbindung prüfen."
+    },
+    "flow_high_flow": {
+      "title": "Zu hoher Durchfluss",
+      "description": "Zonen {zones}: {measured} L/min statt erwartet {expected} L/min. Möglicher Rohrbruch oder abgerissener Regner."
+    },
+    "flow_low_flow": {
+      "title": "Zu niedriger Durchfluss",
+      "description": "Zonen {zones}: {measured} L/min statt erwartet {expected} L/min. Ventil öffnet nicht oder Filter verstopft."
+    },
+    "flow_leak": {
+      "title": "Leck erkannt",
+      "description": "Es fließen {measured} L/min, obwohl alle Zonen geschlossen sind."
     }
   },
   "services": {
@@ -347,6 +385,24 @@
         "mm": {
           "name": "Deficit",
           "description": "Missing water in mm; 0 = soil full."
+        }
+      }
+    },
+    "reset_flow": {
+      "name": "Reset flow",
+      "description": "Clear flow alarms; optionally forget learned flows (after changing nozzles).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones to forget (empty = all)."
+        },
+        "alarms_only": {
+          "name": "Alarms only",
+          "description": "Keep learned flows, only clear alarms."
         }
       }
     }
