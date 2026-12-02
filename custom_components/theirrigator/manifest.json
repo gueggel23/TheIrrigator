@@ -1,0 +1,12 @@
+{
+  "domain": "theirrigator",
+  "name": "TheIrrigator",
+  "codeowners": ["@gueggel23"],
+  "config_flow": true,
+  "documentation": "https://github.com/gueggel23/TheIrrigator",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/gueggel23/TheIrrigator/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
