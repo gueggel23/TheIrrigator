@@ -21,7 +21,9 @@
           "edit_program": "Edit a program",
           "remove_programs": "Remove programs",
           "masters": "Master valve / pump",
-          "settings": "Settings"
+          "settings": "Settings",
+          "weather": "Weather and water balance",
+          "restrictions": "Restrictions"
         }
       },
       "add_zones": {
@@ -31,7 +33,8 @@
           "entities": "Valve outputs",
           "duration": "Default run time",
           "group": "Group (zones of one group run one after another, P = parallel)",
-          "use_masters": "Use master valves / pump"
+          "use_masters": "Use master valves / pump",
+          "plant": "Planting (water balance preset)"
         }
       },
       "edit_zone": {
@@ -48,7 +51,16 @@
           "duration": "Default run time",
           "group": "Group",
           "ignore_rain": "Ignore rain delay",
-          "masters": "Master valves / pump"
+          "masters": "Master valves / pump",
+          "kc": "Crop coefficient Kc",
+          "sun_factor": "Sun factor (0.5 shade to 1.2 full sun)",
+          "rate": "Precipitation rate",
+          "efficiency": "Efficiency",
+          "capacity": "Root zone water storage",
+          "threshold": "Water when deficit reaches",
+          "max_duration": "Max run time (balance)",
+          "moisture_entity": "Soil moisture sensor",
+          "moisture_target": "Skip at or above moisture"
         }
       },
       "remove_zones": {
@@ -80,7 +92,8 @@
           "repeat_count": "Repeats",
           "repeat_interval": "Minutes between repeats",
           "date_from": "Active from (MM-DD)",
-          "date_to": "Active until (MM-DD)"
+          "date_to": "Active until (MM-DD)",
+          "mode": "Mode (fixed = run time × water level, balance = refill deficit)"
         }
       },
       "remove_programs": {
@@ -110,12 +123,39 @@
           "command_spacing": "Gap between radio commands",
           "confirm_timeout": "Time until a node must confirm"
         }
+      },
+      "weather": {
+        "title": "Weather and water balance",
+        "description": "Local sensors take precedence over the weather entity's current values. The daily balance is booked shortly after midnight.",
+        "data": {
+          "weather_entity": "Weather entity (also forecast)",
+          "temperature_sensor": "Temperature sensor",
+          "humidity_sensor": "Humidity sensor",
+          "wind_sensor": "Wind sensor",
+          "radiation_sensor": "Solar radiation (W/m²)",
+          "rain_sensor": "Rain amount (daily or total counter)",
+          "wind_height": "Wind measuring height",
+          "elevation": "Elevation (empty = from HA)",
+          "auto_water_level": "Water level follows ETo",
+          "eto_baseline": "ETo that equals 100 %"
+        }
+      },
+      "restrictions": {
+        "title": "Restrictions",
+        "description": "Scheduled runs are skipped while any rule applies. Custom rules: one per line, e.g. `binary_sensor.party == on` or `sensor.wind > 30`.",
+        "data": {
+          "skip_rain_forecast": "Skip if forecast rain (24 h) reaches",
+          "skip_min_temperature": "Skip below temperature",
+          "skip_max_wind": "Skip above wind",
+          "rules": "Custom rules"
+        }
       }
     },
     "error": {
       "invalid_start_times": "Invalid start time.",
       "invalid_mmdd": "Use MM-DD, e.g. 04-15.",
-      "invalid_group_limits": "Use the form A=1, B=2."
+      "invalid_group_limits": "Use the form A=1, B=2.",
+      "invalid_rules": "Invalid rule. Use: entity operator value"
     }
   },
   "entity": {
@@ -140,7 +180,8 @@
           "paused": "Paused",
           "watering": "Watering",
           "rain_delay": "Rain delay",
-          "idle": "Idle"
+          "idle": "Idle",
+          "blocked": "Restricted"
         }
       },
       "rain_delay": {
@@ -148,6 +189,12 @@
       },
       "next_run": {
         "name": "{name} next run"
+      },
+      "eto": {
+        "name": "ETo yesterday"
+      },
+      "deficit": {
+        "name": "{name} water deficit"
       }
     },
     "switch": {
@@ -159,6 +206,11 @@
       },
       "zone_enabled": {
         "name": "{name} enabled"
+      }
+    },
+    "binary_sensor": {
+      "restricted": {
+        "name": "Restricted"
       }
     }
   },
@@ -277,6 +329,24 @@
         "hours": {
           "name": "Hours",
           "description": "Delay length."
+        }
+      }
+    },
+    "set_water_deficit": {
+      "name": "Set water deficit",
+      "description": "Set the soil water deficit of zones, e.g. 0 after heavy rain.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones to change."
+        },
+        "mm": {
+          "name": "Deficit",
+          "description": "Missing water in mm; 0 = soil full."
         }
       }
     }

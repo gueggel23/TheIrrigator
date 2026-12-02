@@ -21,7 +21,9 @@
           "edit_program": "Programm bearbeiten",
           "remove_programs": "Programme entfernen",
           "masters": "Hauptventil / Pumpe",
-          "settings": "Einstellungen"
+          "settings": "Einstellungen",
+          "weather": "Wetter und Wasserbilanz",
+          "restrictions": "Sperrregeln"
         }
       },
       "add_zones": {
@@ -31,7 +33,8 @@
           "entities": "Ventil-Ausgänge",
           "duration": "Standard-Laufzeit",
           "group": "Gruppe (Zonen einer Gruppe laufen nacheinander, P = parallel)",
-          "use_masters": "Hauptventil / Pumpe nutzen"
+          "use_masters": "Hauptventil / Pumpe nutzen",
+          "plant": "Bepflanzung (Voreinstellung für Wasserbilanz)"
         }
       },
       "edit_zone": {
@@ -48,7 +51,16 @@
           "duration": "Standard-Laufzeit",
           "group": "Gruppe",
           "ignore_rain": "Regenverzögerung ignorieren",
-          "masters": "Hauptventil / Pumpe"
+          "masters": "Hauptventil / Pumpe",
+          "kc": "Pflanzenfaktor Kc",
+          "sun_factor": "Sonnenfaktor (0,5 Schatten bis 1,2 volle Sonne)",
+          "rate": "Niederschlagsrate der Regner",
+          "efficiency": "Wirkungsgrad",
+          "capacity": "Wasserspeicher im Wurzelraum",
+          "threshold": "Bewässern ab Defizit von",
+          "max_duration": "Maximale Laufzeit (Wasserbilanz)",
+          "moisture_entity": "Bodenfeuchtesensor",
+          "moisture_target": "Überspringen ab Bodenfeuchte"
         }
       },
       "remove_zones": {
@@ -80,7 +92,8 @@
           "repeat_count": "Wiederholungen",
           "repeat_interval": "Minuten zwischen Wiederholungen",
           "date_from": "Aktiv ab (MM-TT)",
-          "date_to": "Aktiv bis (MM-TT)"
+          "date_to": "Aktiv bis (MM-TT)",
+          "mode": "Modus (fixed = feste Laufzeit × Wasserlevel, balance = Defizit auffüllen)"
         }
       },
       "remove_programs": {
@@ -110,12 +123,39 @@
           "command_spacing": "Abstand zwischen Funkbefehlen",
           "confirm_timeout": "Zeit bis zur Bestätigung durch den Knoten"
         }
+      },
+      "weather": {
+        "title": "Wetter und Wasserbilanz",
+        "description": "Lokale Sensoren haben Vorrang, sonst gelten die aktuellen Werte der Wetter-Entität. Die Tagesbilanz wird kurz nach Mitternacht gebucht.",
+        "data": {
+          "weather_entity": "Wetter-Entität (auch für Vorhersage)",
+          "temperature_sensor": "Temperatursensor",
+          "humidity_sensor": "Luftfeuchtesensor",
+          "wind_sensor": "Windsensor",
+          "radiation_sensor": "Globalstrahlung (W/m²)",
+          "rain_sensor": "Regenmenge (Tages- oder Gesamtzähler)",
+          "wind_height": "Messhöhe Wind",
+          "elevation": "Höhe über NN (leer = aus HA)",
+          "auto_water_level": "Wasserlevel automatisch aus ETo",
+          "eto_baseline": "ETo, die 100 % entspricht"
+        }
+      },
+      "restrictions": {
+        "title": "Sperrregeln",
+        "description": "Geplante Läufe werden ausgelassen, solange eine Regel greift. Eigene Regeln: eine pro Zeile, z. B. `binary_sensor.gartenparty == on` oder `sensor.wind > 30`.",
+        "data": {
+          "skip_rain_forecast": "Auslassen bei Regenvorhersage (24 h) ab",
+          "skip_min_temperature": "Auslassen unter Temperatur",
+          "skip_max_wind": "Auslassen ab Wind",
+          "rules": "Eigene Regeln"
+        }
       }
     },
     "error": {
       "invalid_start_times": "Ungültige Startzeit.",
       "invalid_mmdd": "Format MM-TT, z. B. 04-15.",
-      "invalid_group_limits": "Format A=1, B=2."
+      "invalid_group_limits": "Format A=1, B=2.",
+      "invalid_rules": "Ungültige Regel. Format: entität operator wert"
     }
   },
   "entity": {
@@ -140,7 +180,8 @@
           "paused": "Pausiert",
           "watering": "Bewässert",
           "rain_delay": "Regenverzögerung",
-          "idle": "Bereit"
+          "idle": "Bereit",
+          "blocked": "Gesperrt"
         }
       },
       "rain_delay": {
@@ -148,6 +189,12 @@
       },
       "next_run": {
         "name": "{name} nächster Lauf"
+      },
+      "eto": {
+        "name": "ETo gestern"
+      },
+      "deficit": {
+        "name": "{name} Wasserdefizit"
       }
     },
     "switch": {
@@ -159,6 +206,11 @@
       },
       "zone_enabled": {
         "name": "{name} aktiv"
+      }
+    },
+    "binary_sensor": {
+      "restricted": {
+        "name": "Sperre aktiv"
       }
     }
   },
@@ -277,6 +329,24 @@
         "hours": {
           "name": "Hours",
           "description": "Delay length."
+        }
+      }
+    },
+    "set_water_deficit": {
+      "name": "Set water deficit",
+      "description": "Set the soil water deficit of zones, e.g. 0 after heavy rain.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones to change."
+        },
+        "mm": {
+          "name": "Deficit",
+          "description": "Missing water in mm; 0 = soil full."
         }
       }
     }

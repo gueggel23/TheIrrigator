@@ -6,9 +6,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, tzinfo
 from typing import Any
 
-from .models import Master, Program, QueueMode, Zone
+from .models import Master, Program, ProgramMode, QueueMode, Zone
 from .runner import Event, Runner, RunRequest
 from .schedule import SunProvider, next_start, starts_on
+from .water import DayWeather, effective_rain, eto, water_level_from_eto
+
+HISTORY_DAYS = 14
 
 
 @dataclass
@@ -19,6 +22,10 @@ class ControllerConfig:
     group_limits: dict[str, int] = field(default_factory=dict)
     max_parallel: int = 0
     station_delay: int = 0
+    latitude: float = 50.0
+    elevation: float = 100.0
+    auto_water_level: bool = False  # water level follows ETo (OpenSprinkler ETo method)
+    eto_baseline: float = 5.0  # mm/day that counts as 100 %
 
 
 class Controller:
@@ -32,6 +39,11 @@ class Controller:
         self.water_level = 100  # percent, applied to programs with use_weather
         self.rain_delay_until: datetime | None = None
         self.last_check: datetime | None = None
+        self.deficits: dict[str, float] = {}  # mm missing in each zone's root zone
+        self.moisture: dict[str, float | None] = {}  # fresh soil moisture readings, %
+        self.blocked: list[str] = []  # active restriction reasons (set by the HA layer)
+        self.history: list[DayWeather] = []
+        self.last_eto: float | None = None
         self.runner = Runner(
             zones=config.zones,
             masters=config.masters,
@@ -55,6 +67,17 @@ class Controller:
 
     # ---- running ---------------------------------------------------------
 
+    def zone_is_wet(self, zone: Zone) -> bool:
+        value = self.moisture.get(zone.id)
+        return (
+            zone.moisture_target is not None
+            and value is not None
+            and (value >= zone.moisture_target)
+        )
+
+    def zone_needs_water(self, zone: Zone) -> bool:
+        return self.deficits.get(zone.id, 0.0) >= zone.capacity * zone.threshold / 100
+
     def program_requests(
         self, program: Program, now: datetime, *, scheduled: bool, scale: float = 1.0
     ) -> list[RunRequest]:
@@ -67,8 +90,16 @@ class Controller:
                 continue
             if rain and not zone.ignore_rain:
                 continue
-            base = seconds or zone.duration
-            requests.append(RunRequest(zone_id, round(base * level * scale), program.id))
+            if scheduled and self.zone_is_wet(zone):
+                continue
+            if program.mode is ProgramMode.BALANCE:
+                if scheduled and not self.zone_needs_water(zone):
+                    continue
+                duration = round(zone.seconds_for_mm(self.deficits.get(zone_id, 0.0)) * scale)
+            else:
+                duration = round((seconds or zone.duration) * level * scale)
+            if duration > 0:
+                requests.append(RunRequest(zone_id, duration, program.id))
         return requests
 
     def run_program(
@@ -103,6 +134,9 @@ class Controller:
         Called once a minute; returns the ids of programs started. Starts
         missed while Home Assistant was down are not replayed (window <= 10 min).
         """
+        if self.blocked:
+            self.last_check = now
+            return []
         since = self.last_check or now - timedelta(minutes=1)
         since = max(since, now - timedelta(minutes=10))
         self.last_check = now
@@ -123,7 +157,38 @@ class Controller:
     def advance(self, now: datetime) -> list[Event]:
         if self.rain_delay_until and now >= self.rain_delay_until:
             self.rain_delay_until = None
-        return self.runner.advance(now)
+        events = self.runner.advance(now)
+        self._credit_watering()
+        return events
+
+    # ---- water balance ---------------------------------------------------
+
+    def _credit_watering(self) -> None:
+        for zone_id, seconds in self.runner.watered:
+            if zone := self.config.zones.get(zone_id):
+                left = self.deficits.get(zone_id, 0.0) - zone.mm_for_seconds(seconds)
+                self.deficits[zone_id] = max(0.0, left)
+        self.runner.watered.clear()
+
+    def set_deficit(self, zone_id: str, mm: float) -> None:
+        zone = self.config.zones[zone_id]
+        self.deficits[zone_id] = max(0.0, min(zone.capacity, mm))
+
+    def close_day(self, weather: DayWeather) -> float:
+        """Book one finished day: evaporation out, rain in. Returns ETo in mm."""
+        cfg = self.config
+        value = eto(weather, cfg.latitude, cfg.elevation)
+        rain = effective_rain(weather.rain)
+        for zone in cfg.zones.values():
+            loss = value * zone.kc * zone.sun_factor
+            deficit = self.deficits.get(zone.id, 0.0) + loss - rain
+            self.deficits[zone.id] = max(0.0, min(zone.capacity, deficit))
+        self.history = [h for h in self.history if h.day != weather.day][-(HISTORY_DAYS - 1) :]
+        self.history.append(weather)
+        self.last_eto = value
+        if cfg.auto_water_level:
+            self.water_level = water_level_from_eto(value, weather.rain, cfg.eto_baseline)
+        return value
 
     # ---- persistence -----------------------------------------------------
 
@@ -137,6 +202,9 @@ class Controller:
             "program_enabled": {p.id: p.enabled for p in self.config.programs.values()},
             "zone_enabled": {z.id: z.enabled for z in self.config.zones.values()},
             "runner": self.runner.to_dict(),
+            "deficits": dict(self.deficits),
+            "history": [h.to_dict() for h in self.history],
+            "last_eto": self.last_eto,
         }
 
     def restore(self, data: dict[str, Any], now: datetime) -> None:
@@ -150,4 +218,10 @@ class Controller:
         for zid, on in data.get("zone_enabled", {}).items():
             if zid in self.config.zones:
                 self.config.zones[zid].enabled = bool(on)
+        self.deficits = {
+            k: float(v) for k, v in data.get("deficits", {}).items() if k in self.config.zones
+        }
+        self.history = [DayWeather.from_dict(h) for h in data.get("history", [])]
+        self.last_eto = data.get("last_eto")
         self.runner.restore(data.get("runner", {}), now)
+        self._credit_watering()
