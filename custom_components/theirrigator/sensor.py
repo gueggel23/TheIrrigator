@@ -30,6 +30,9 @@ async def async_setup_entry(
             *(DeficitSensor(m, z) for z in m.zones),
         ]
     )
+    add([UsageSensor(m, "total"), WaterCostSensor(m)])
+    if m.controller.config.source.enabled:
+        add([SourceSensor(m), UsageSensor(m, "cistern"), UsageSensor(m, "mains")])
     if m.flow_conf.get("flow_sensor"):
         add([VolumeSensor(m, None), *(VolumeSensor(m, z) for z in m.zones)])
 
@@ -53,7 +56,7 @@ class StatusSensor(SprinklerEntity, SensorEntity):
             return "watering"
         if c.rain_delay_active(now):
             return "rain_delay"
-        if c.blocked:
+        if c.block_reasons(now):
             return "blocked"
         return "idle"
 
@@ -188,3 +191,66 @@ class VolumeSensor(SprinklerEntity, SensorEntity):
             "learned_flow": flow.learned.get(self.zone_id),
             "learned_runs": flow.learn_count.get(self.zone_id, 0),
         }
+
+
+class SourceSensor(SprinklerEntity, SensorEntity):
+    """Where the water currently comes from."""
+
+    _attr_translation_key = "source"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["cistern", "mains", "empty", "none"]
+
+    def __init__(self, manager) -> None:
+        super().__init__(manager, "source")
+
+    @property
+    def native_value(self) -> str:
+        return self.manager.controller.source.value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        cfg = self.manager.controller.config.source
+        return {
+            "cistern_level": self.manager.controller.cistern_level,
+            "min_level": cfg.min_level,
+            "back_at": cfg.min_level + cfg.hysteresis,
+        }
+
+
+class UsageSensor(SprinklerEntity, SensorEntity):
+    """Water used by watering runs (learned or nominal flow x run time)."""
+
+    _attr_device_class = SensorDeviceClass.WATER
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, manager, key: str) -> None:
+        super().__init__(manager, f"usage_{key}")
+        self.key = key
+        self._attr_translation_key = f"usage_{key}"
+
+    @property
+    def native_value(self) -> float:
+        return round(self.manager.controller.usage.get(self.key, 0.0), 1)
+
+
+class WaterCostSensor(SprinklerEntity, SensorEntity):
+    """Cost of mains water used for watering."""
+
+    _attr_translation_key = "water_cost"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, manager) -> None:
+        super().__init__(manager, "water_cost")
+        self._attr_native_unit_of_measurement = manager.hass.config.currency
+
+    @property
+    def native_value(self) -> float:
+        return self.manager.controller.water_cost()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"price_per_m3": self.manager.controller.config.source.price}

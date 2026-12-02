@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from datetime import time as dt_time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -52,6 +53,12 @@ from .const import (
 from .core.controller import Controller, ControllerConfig
 from .core.flow import AlarmKind, FlowMonitor, FlowSettings
 from .core.models import Master, Program, QueueMode, StartKind, Zone
+from .core.season import (
+    MAINS_MASTER,
+    SeasonConfig,
+    SourceConfig,
+    parse_month_factors,
+)
 from .driver import EntityDriver
 from .weather import (
     CONF_AUTO_WATER_LEVEL,
@@ -64,6 +71,8 @@ from .weather import (
 
 _LOGGER = logging.getLogger(__name__)
 
+CONF_SEASON = "season"
+CONF_SOURCE = "source"
 CONF_FLOW = "flow"
 CONF_FLOW_SENSOR = "flow_sensor"
 CONF_TOLERANCE = "tolerance"
@@ -72,6 +81,40 @@ CONF_LEAK_THRESHOLD = "leak_threshold"
 CONF_STOP_ON_HIGH = "stop_on_high"
 FLOW_INTERVAL = timedelta(seconds=15)
 EVENT_FLOW_ALARM = f"{DOMAIN}_flow_alarm"
+EVENT_SOURCE_CHANGED = f"{DOMAIN}_source_changed"
+
+
+def _time(text: str | None) -> dt_time | None:
+    if not text:
+        return None
+    hours, _, minutes = str(text).partition(":")
+    return dt_time(int(hours), int(minutes or 0))
+
+
+def build_season(options: dict[str, Any]) -> SeasonConfig:
+    season = options.get(CONF_SEASON, {})
+    factors = season.get("month_factors")
+    if isinstance(factors, str):
+        factors = parse_month_factors(factors)
+    return SeasonConfig(
+        month_factors=list(factors) if factors else [100] * 12,
+        winter_from=season.get("winter_from") or None,
+        winter_to=season.get("winter_to") or None,
+        window_from=_time(season.get("window_from")),
+        window_to=_time(season.get("window_to")),
+    )
+
+
+def build_source(options: dict[str, Any]) -> SourceConfig:
+    source = options.get(CONF_SOURCE, {})
+    return SourceConfig(
+        enabled=bool(source.get("cistern_sensor")),
+        min_level=float(source.get("min_level", 15)),
+        hysteresis=float(source.get("hysteresis", 5)),
+        pump_master=source.get("pump_master") or None,
+        has_mains=bool(source.get("mains_valve")),
+        price=float(source.get("price", 0) or 0),
+    )
 
 
 def build_config(
@@ -79,13 +122,18 @@ def build_config(
 ) -> ControllerConfig:
     settings = options.get(CONF_SETTINGS, {})
     weather = options.get(CONF_WEATHER, {})
+    masters = {m["id"]: Master.from_dict(m) for m in options.get(CONF_MASTERS, [])}
+    if mains := options.get(CONF_SOURCE, {}).get("mains_valve"):
+        masters[MAINS_MASTER] = Master(MAINS_MASTER, mains)
     return ControllerConfig(
+        season=build_season(options),
+        source=build_source(options),
         latitude=latitude,
         elevation=float(weather.get(CONF_ELEVATION) or elevation),
         auto_water_level=bool(weather.get(CONF_AUTO_WATER_LEVEL, False)),
         eto_baseline=float(weather.get(CONF_ETO_BASELINE, 5.0)),
         zones={z["id"]: Zone.from_dict(z) for z in options.get(CONF_ZONES, [])},
-        masters={m["id"]: Master.from_dict(m) for m in options.get(CONF_MASTERS, [])},
+        masters=masters,
         programs={p["id"]: Program.from_dict(p) for p in options.get(CONF_PROGRAMS, [])},
         group_limits={str(k): int(v) for k, v in settings.get(CONF_GROUP_LIMITS, {}).items()},
         max_parallel=int(settings.get(CONF_MAX_PARALLEL, 0)),
@@ -167,6 +215,8 @@ class SprinklerManager:
             self.controller.restore(data, now)
             self.weather.restore(data.get("weather_today"))
             self.flow.restore(data.get("flow"))
+        self.controller.flow_lookup = self.flow.learned
+        self._update_source(now)
         self.controller.last_check = now
         # Assume every output may be in any state after a restart: resync all.
         self._applied = {}
@@ -262,9 +312,25 @@ class SprinklerManager:
         self.weather.sample(dt_util.utcnow())
         await self.async_update()
 
+    def _update_source(self, now: datetime) -> None:
+        entity_id = self.entry.options.get(CONF_SOURCE, {}).get("cistern_sensor")
+        state = self.hass.states.get(entity_id) if entity_id else None
+        try:
+            level = float(state.state) if state else None
+        except ValueError:
+            level = None
+        before = self.controller.source
+        self.controller.update_source(now, level)
+        if self.controller.source is not before:
+            self.hass.bus.async_fire(
+                EVENT_SOURCE_CHANGED,
+                {"source": self.controller.source.value, "previous": before.value, "level": level},
+            )
+
     async def _minute(self, _now: datetime) -> None:
         # Use the same clock as async_update; the callback time may be slightly late.
         await self.weather.async_refresh(dt_util.utcnow())
+        self._update_source(dt_util.utcnow())
         for program_id in self.controller.check_schedules(dt_util.utcnow()):
             self.hass.bus.async_fire(
                 EVENT_PROGRAM_STARTED,
@@ -303,7 +369,7 @@ class SprinklerManager:
     async def _apply_outputs(self, now: datetime) -> None:
         runner = self.controller.runner
         open_zones = runner.open_zones()
-        open_masters = runner.open_masters(now)
+        open_masters = self.controller.open_masters(now)
         wanted: dict[str, bool] = {}
         for master in self.controller.config.masters.values():
             wanted[master.entity_id] = wanted.get(master.entity_id, False) or (
@@ -375,6 +441,12 @@ class SprinklerManager:
     async def async_set_deficit(self, zone_ids: list[str], mm: float) -> None:
         for zone_id in zone_ids:
             self.controller.set_deficit(zone_id, mm)
+        await self.async_update()
+
+    async def async_grow_in(self, zone_ids: list[str], days: int) -> None:
+        today = dt_util.now().date()
+        for zone_id in zone_ids:
+            self.controller.start_grow_in(zone_id, today, days)
         await self.async_update()
 
     async def async_set_value(self, setter: Callable[[], None]) -> None:

@@ -17,7 +17,7 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: SprinklerConfigEntry, add: AddConfigEntryEntitiesCallback
 ) -> None:
     m = entry.runtime_data
-    entities: list[SwitchEntity] = [ControllerSwitch(m)]
+    entities: list[SwitchEntity] = [ControllerSwitch(m), WinterSwitch(m)]
     entities += [ProgramSwitch(m, p) for p in m.programs]
     entities += [ZoneEnabledSwitch(m, z) for z in m.zones]
     add(entities)
@@ -84,6 +84,37 @@ class ZoneEnabledSwitch(SprinklerEntity, SwitchEntity):
         await self.manager.async_set_value(lambda: setattr(zone, "enabled", on))
         if not on:
             await self.manager.async_stop_runs([self.zone_id])
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set(False)
+
+
+class WinterSwitch(SprinklerEntity, SwitchEntity):
+    """Manual winter mode: no scheduled watering (the season range applies on top)."""
+
+    _attr_translation_key = "winter"
+    _attr_icon = "mdi:snowflake"
+
+    def __init__(self, manager) -> None:
+        super().__init__(manager, "winter_mode")
+
+    @property
+    def is_on(self) -> bool:
+        return self.manager.controller.winter_manual
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from homeassistant.util import dt as dt_util
+
+        return {"winter_now": self.manager.controller.winter(dt_util.utcnow())}
+
+    async def _set(self, on: bool) -> None:
+        await self.manager.async_set_value(
+            lambda: setattr(self.manager.controller, "winter_manual", on)
+        )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._set(True)

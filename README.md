@@ -6,8 +6,8 @@ Wasserlevel) läuft in HA. Die Ventile schaltet sie über vorhandene HA-Entität
 für **MySensors-Knoten** (`switch` mit S_SPRINKLER oder S_BINARY), aber auch ESPHome, Shelly,
 Zigbee oder `valve`-Entitäten.
 
-Stand: **Meilenstein 3 (Überwachung)**. Zisterne, Verbrauchskosten und Saisonprofile folgen in
-Meilenstein 4 (siehe Plan-Dokument).
+Stand: **Meilenstein 4 (Komfort)**. Alle geplanten Meilensteine sind umgesetzt; eine
+Veröffentlichung über HACS ist vorbereitet (`hacs.json`), aber noch nicht erfolgt.
 
 ## Installation
 
@@ -66,6 +66,27 @@ oder gal/min). Alle 15 Sekunden wird gemessen:
 
 Ereignis `theirrigator_flow_alarm` mit `kind` (`high_flow`, `low_flow`, `leak`), Zonen und Messwerten.
 
+## Wasserquelle, Verbrauch und Kosten (Meilenstein 4)
+
+Unter *Wasserquelle und Kosten* den Füllstand der Zisterne, den Mindeststand, die Hysterese, den
+Master, der die Zisternenpumpe ist, und optional ein Umschaltventil für Netzwasser eintragen.
+
+* Fällt der Stand unter den Mindeststand, bleibt die Pumpe aus und das Netzventil übernimmt
+  (Ereignis `theirrigator_source_changed`). Ohne Netzventil stoppt die Bewässerung sofort
+  (Trockenlaufschutz) und geplante Läufe werden gesperrt.
+* Zurück zur Zisterne geht es ab Mindeststand + Hysterese.
+* Verbrauch je Quelle: Laufzeit × gelernter Durchfluss (sonst Durchfluss laut Datenblatt der
+  Zone). Ein Lauf wird beim Ende der Quelle zugerechnet, die dann aktiv ist.
+* `sensor.<name>_water_cost` = Netzwasser × Preis pro m³ in der HA-Währung.
+
+## Saison
+
+* **Monatsfaktoren** (z. B. `4:60, 5:80, 9:70`) skalieren Programme mit Wasserlevel.
+* **Winterbetrieb:** Zeitraum MM-TT und/oder `switch.<name>_winter_mode` sperrt geplante Läufe.
+* **Erlaubte Zeiten:** geplante Starts nur im Fenster, z. B. 18:00 bis 10:00 (Auflagen der Gemeinde).
+* **Anwachsen nach Neusaat:** `theirrigator.start_grow_in` mit Zonen und Tagen; Bilanz-Programme
+  rechnen dann mit halber Wurzeltiefe und gießen ab 20 % Defizit, also wenig und oft.
+
 ## Kalender und Karte
 
 `calendar.<name>_watering_schedule` zeigt alle geplanten Programmläufe mit berechnetem Ende
@@ -101,11 +122,15 @@ direkt starten und stoppen.
 | `binary_sensor.<name>_flow_alarm` | Durchflussalarm, Attribut `alarms` |
 | `sensor.<name>_<zone>_water_used`, `sensor.<name>_total_water_used` | Wasserverbrauch in L, gelernter Durchfluss |
 | `calendar.<name>_watering_schedule` | geplante Läufe |
+| `sensor.<name>_water_source` | `cistern`, `mains`, `empty`, `none`, Attribut Füllstand |
+| `sensor.<name>_irrigation_water`, `_water_from_cistern`, `_water_from_mains` | Verbrauch in L |
+| `sensor.<name>_water_cost` | Kosten Netzwasser |
+| `switch.<name>_winter_mode` | Winterbetrieb |
 
 ## Aktionen
 
 `theirrigator.run_program`, `run_zones`, `stop`, `pause`, `resume`, `set_rain_delay`,
-`set_water_deficit` (z. B. 0 nach Starkregen), `reset_flow`.
+`set_water_deficit` (z. B. 0 nach Starkregen), `reset_flow`, `start_grow_in`.
 Zonen können als Zonen-Ventil, als Ausgangs-Entität oder per Name angegeben werden.
 `mode` ist `append` (hinten anstellen), `front` (vorne einreihen) oder `replace` (alles andere stoppen).
 

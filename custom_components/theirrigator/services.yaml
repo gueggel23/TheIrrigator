@@ -122,3 +122,22 @@ reset_flow:
       default: true
       selector:
         boolean:
+start_grow_in:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: theirrigator
+    zones:
+      required: true
+      selector:
+        entity:
+          multiple: true
+    days:
+      required: true
+      default: 21
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: d

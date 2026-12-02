@@ -24,7 +24,9 @@
           "settings": "Einstellungen",
           "weather": "Wetter und Wasserbilanz",
           "restrictions": "Sperrregeln",
-          "flow": "Durchfluss und Leckerkennung"
+          "flow": "Durchfluss und Leckerkennung",
+          "source": "Wasserquelle und Kosten",
+          "season": "Saison und erlaubte Zeiten"
         }
       },
       "add_zones": {
@@ -61,7 +63,8 @@
           "threshold": "Bewässern ab Defizit von",
           "max_duration": "Maximale Laufzeit (Wasserbilanz)",
           "moisture_entity": "Bodenfeuchtesensor",
-          "moisture_target": "Überspringen ab Bodenfeuchte"
+          "moisture_target": "Überspringen ab Bodenfeuchte",
+          "nominal_flow": "Durchfluss laut Datenblatt (für Verbrauch, bis gelernt)"
         }
       },
       "remove_zones": {
@@ -161,13 +164,37 @@
           "leak_threshold": "Leckalarm ab (alle Zonen zu)",
           "stop_on_high": "Zone bei Rohrbruch-Verdacht stoppen"
         }
+      },
+      "source": {
+        "title": "Wasserquelle und Kosten",
+        "description": "Fällt der Zisternenstand unter den Mindeststand, wird auf Netzwasser umgeschaltet: die Pumpe bleibt aus, das Netzventil übernimmt. Ohne Netzventil stoppt die Bewässerung. Zurück zur Zisterne geht es ab Mindeststand plus Hysterese.",
+        "data": {
+          "cistern_sensor": "Füllstand Zisterne",
+          "min_level": "Mindeststand",
+          "hysteresis": "Hysterese",
+          "pump_master": "Master, der die Zisternenpumpe ist",
+          "mains_valve": "Umschaltventil Netzwasser",
+          "price": "Netzwasserpreis pro m³"
+        }
+      },
+      "season": {
+        "title": "Saison und erlaubte Zeiten",
+        "description": "Monatsfaktoren skalieren Programme mit Wasserlevel, z. B. `4:60, 5:80, 9:70`. Im Winterzeitraum (MM-TT) laufen keine geplanten Programme. Erlaubte Zeiten begrenzen geplante Starts, z. B. 18:00 bis 10:00.",
+        "data": {
+          "month_factors": "Monatsfaktoren in %",
+          "winter_from": "Winter ab (MM-TT)",
+          "winter_to": "Winter bis (MM-TT)",
+          "window_from": "Geplante Starts erlaubt ab",
+          "window_to": "Geplante Starts erlaubt bis"
+        }
       }
     },
     "error": {
       "invalid_start_times": "Ungültige Startzeit.",
       "invalid_mmdd": "Format MM-TT, z. B. 04-15.",
       "invalid_group_limits": "Format A=1, B=2.",
-      "invalid_rules": "Ungültige Regel. Format: entität operator wert"
+      "invalid_rules": "Ungültige Regel. Format: entität operator wert",
+      "invalid_month_factors": "Format: Monat:Prozent, z. B. 4:60, 5:80"
     }
   },
   "entity": {
@@ -213,6 +240,27 @@
       },
       "total_volume": {
         "name": "Wasserverbrauch gesamt"
+      },
+      "source": {
+        "name": "Wasserquelle",
+        "state": {
+          "cistern": "Zisterne",
+          "mains": "Netzwasser",
+          "empty": "Zisterne leer",
+          "none": "Keine Zisterne"
+        }
+      },
+      "usage_total": {
+        "name": "Bewässerungswasser"
+      },
+      "usage_cistern": {
+        "name": "Wasser aus Zisterne"
+      },
+      "usage_mains": {
+        "name": "Wasser aus Netz"
+      },
+      "water_cost": {
+        "name": "Wasserkosten"
       }
     },
     "switch": {
@@ -224,6 +272,9 @@
       },
       "zone_enabled": {
         "name": "{name} aktiv"
+      },
+      "winter": {
+        "name": "Winterbetrieb"
       }
     },
     "binary_sensor": {
@@ -403,6 +454,24 @@
         "alarms_only": {
           "name": "Alarms only",
           "description": "Keep learned flows, only clear alarms."
+        }
+      }
+    },
+    "start_grow_in": {
+      "name": "Start grow-in",
+      "description": "Water new seed or turf little and often for some days (half root depth, 20 % trigger). 0 days ends it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones with new planting."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Length of the grow-in period."
         }
       }
     }
