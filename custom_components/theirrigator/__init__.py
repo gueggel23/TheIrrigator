@@ -49,6 +49,13 @@ SCHEMA_PAUSE = vol.Schema(
     {**BASE, vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(0, 1440))}
 )
 SCHEMA_PLAIN = vol.Schema(BASE)
+SCHEMA_DEFICIT = vol.Schema(
+    {
+        **BASE,
+        vol.Required("zones"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Required("mm"): vol.All(vol.Coerce(float), vol.Range(0, 500)),
+    }
+)
 SCHEMA_RAIN_DELAY = vol.Schema(
     {**BASE, vol.Required("hours"): vol.All(vol.Coerce(float), vol.Range(0, 720))}
 )
@@ -138,7 +145,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def set_rain_delay(call: ServiceCall) -> None:
         await _manager(hass, call).async_set_rain_delay(call.data["hours"])
 
+    async def set_water_deficit(call: ServiceCall) -> None:
+        m = _manager(hass, call)
+        await m.async_set_deficit(_zone_ids(hass, m, call.data["zones"]), call.data["mm"])
+
     for name, handler, schema in (
+        ("set_water_deficit", set_water_deficit, SCHEMA_DEFICIT),
         ("run_program", run_program, SCHEMA_RUN_PROGRAM),
         ("run_zones", run_zones, SCHEMA_RUN_ZONES),
         ("stop", stop, SCHEMA_STOP),

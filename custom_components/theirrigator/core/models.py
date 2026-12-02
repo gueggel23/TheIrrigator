@@ -29,6 +29,23 @@ class StartKind(StrEnum):
     SUNSET = "sunset"
 
 
+class ProgramMode(StrEnum):
+    """How a program sizes its run times."""
+
+    FIXED = "fixed"  # configured minutes x water level (OpenSprinkler behaviour)
+    BALANCE = "balance"  # refill each zone's soil water deficit, skip zones that are wet
+
+
+# Defaults per planting: crop factor, root zone storage (mm), precipitation rate (mm/h).
+PLANT_PRESETS: dict[str, dict[str, float]] = {
+    "lawn": {"kc": 0.8, "capacity": 20.0, "rate": 15.0},
+    "beds": {"kc": 0.6, "capacity": 30.0, "rate": 10.0},
+    "shrubs": {"kc": 0.5, "capacity": 40.0, "rate": 10.0},
+    "vegetables": {"kc": 0.9, "capacity": 25.0, "rate": 10.0},
+    "drip": {"kc": 0.6, "capacity": 30.0, "rate": 4.0},
+}
+
+
 class QueueMode(StrEnum):
     """Where new runs go in the queue."""
 
@@ -78,6 +95,25 @@ class Zone:
     enabled: bool = True
     ignore_rain: bool = False
     masters: list[str] = field(default_factory=list)
+    # Water balance (milestone 2)
+    kc: float = 0.8  # crop coefficient
+    sun_factor: float = 1.0  # 0.5 shade ... 1.2 full sun and reflected heat
+    rate: float = 15.0  # precipitation rate in mm/h
+    efficiency: float = 0.8  # share of applied water that reaches the roots
+    capacity: float = 20.0  # plant-available water in the root zone, mm
+    threshold: int = 50  # water when the deficit reaches this % of capacity
+    max_duration: int = 3600  # cap for one balance run, seconds
+    moisture_entity: str | None = None
+    moisture_target: float | None = None  # skip the zone at or above this %
+
+    def seconds_for_mm(self, mm: float) -> int:
+        """Run time that delivers `mm` to the root zone."""
+        if mm <= 0 or self.rate <= 0 or self.efficiency <= 0:
+            return 0
+        return min(self.max_duration, round(mm / (self.rate * self.efficiency) * 3600))
+
+    def mm_for_seconds(self, seconds: float) -> float:
+        return max(0.0, seconds) / 3600 * self.rate * self.efficiency
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -89,6 +125,15 @@ class Zone:
             "enabled": self.enabled,
             "ignore_rain": self.ignore_rain,
             "masters": list(self.masters),
+            "kc": self.kc,
+            "sun_factor": self.sun_factor,
+            "rate": self.rate,
+            "efficiency": self.efficiency,
+            "capacity": self.capacity,
+            "threshold": self.threshold,
+            "max_duration": self.max_duration,
+            "moisture_entity": self.moisture_entity,
+            "moisture_target": self.moisture_target,
         }
 
     @classmethod
@@ -102,6 +147,17 @@ class Zone:
             enabled=bool(data.get("enabled", True)),
             ignore_rain=bool(data.get("ignore_rain", False)),
             masters=list(data.get("masters", [])),
+            kc=float(data.get("kc", 0.8)),
+            sun_factor=float(data.get("sun_factor", 1.0)),
+            rate=float(data.get("rate", 15.0)),
+            efficiency=float(data.get("efficiency", 0.8)),
+            capacity=float(data.get("capacity", 20.0)),
+            threshold=int(data.get("threshold", 50)),
+            max_duration=int(data.get("max_duration", 3600)),
+            moisture_entity=data.get("moisture_entity") or None,
+            moisture_target=(
+                float(data["moisture_target"]) if data.get("moisture_target") is not None else None
+            ),
         )
 
 
@@ -147,6 +203,7 @@ class Program:
     start_times: list[StartTime] = field(default_factory=lambda: [StartTime()])
     zones: dict[str, int] = field(default_factory=dict)  # zone id -> seconds (0 = zone default)
     use_weather: bool = True
+    mode: ProgramMode = ProgramMode.FIXED
     repeat_count: int = 0
     repeat_interval: int = 0  # minutes between repeats
     date_from: str | None = None  # "MM-DD"
@@ -165,6 +222,7 @@ class Program:
             "start_times": [str(s) for s in self.start_times],
             "zones": dict(self.zones),
             "use_weather": self.use_weather,
+            "mode": self.mode.value,
             "repeat_count": self.repeat_count,
             "repeat_interval": self.repeat_interval,
             "date_from": self.date_from,
@@ -186,6 +244,7 @@ class Program:
             start_times=[StartTime.parse(s) for s in data.get("start_times", ["06:00"])],
             zones={str(k): int(v) for k, v in dict(data.get("zones", {})).items()},
             use_weather=bool(data.get("use_weather", True)),
+            mode=ProgramMode(data.get("mode", ProgramMode.FIXED)),
             repeat_count=int(data.get("repeat_count", 0)),
             repeat_interval=int(data.get("repeat_interval", 0)),
             date_from=data.get("date_from") or None,

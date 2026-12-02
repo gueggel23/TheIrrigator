@@ -13,7 +13,11 @@ from homeassistant.const import SUN_EVENT_SUNRISE, SUN_EVENT_SUNSET
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_time_change
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_time_change,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.sun import get_astral_event_date
 from homeassistant.util import dt as dt_util
@@ -41,13 +45,28 @@ from .const import (
 from .core.controller import Controller, ControllerConfig
 from .core.models import Master, Program, QueueMode, StartKind, Zone
 from .driver import EntityDriver
+from .weather import (
+    CONF_AUTO_WATER_LEVEL,
+    CONF_ELEVATION,
+    CONF_ETO_BASELINE,
+    CONF_WEATHER,
+    SAMPLE_INTERVAL,
+    WeatherCollector,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 
-def build_config(options: dict[str, Any]) -> ControllerConfig:
+def build_config(
+    options: dict[str, Any], latitude: float = 50.0, elevation: float = 100.0
+) -> ControllerConfig:
     settings = options.get(CONF_SETTINGS, {})
+    weather = options.get(CONF_WEATHER, {})
     return ControllerConfig(
+        latitude=latitude,
+        elevation=float(weather.get(CONF_ELEVATION) or elevation),
+        auto_water_level=bool(weather.get(CONF_AUTO_WATER_LEVEL, False)),
+        eto_baseline=float(weather.get(CONF_ETO_BASELINE, 5.0)),
         zones={z["id"]: Zone.from_dict(z) for z in options.get(CONF_ZONES, [])},
         masters={m["id"]: Master.from_dict(m) for m in options.get(CONF_MASTERS, [])},
         programs={p["id"]: Program.from_dict(p) for p in options.get(CONF_PROGRAMS, [])},
@@ -65,8 +84,11 @@ class SprinklerManager:
         self.entry = entry
         settings = entry.options.get(CONF_SETTINGS, {})
         self.controller = Controller(
-            build_config(dict(entry.options)), dt_util.get_default_time_zone(), self._sun
+            build_config(dict(entry.options), hass.config.latitude, hass.config.elevation),
+            dt_util.get_default_time_zone(),
+            self._sun,
         )
+        self.weather = WeatherCollector(hass, self.controller, entry.options.get(CONF_WEATHER, {}))
         self.driver = EntityDriver(
             hass,
             int(settings.get(CONF_COMMAND_SPACING, DEFAULT_COMMAND_SPACING)),
@@ -117,10 +139,17 @@ class SprinklerManager:
         now = dt_util.utcnow()
         if (data := await self.store.async_load()) is not None:
             self.controller.restore(data, now)
+            self.weather.restore(data.get("weather_today"))
         self.controller.last_check = now
         # Assume every output may be in any state after a restart: resync all.
         self._applied = {}
         self._unsubs.append(async_track_time_change(self.hass, self._minute, second=0))
+        self._unsubs.append(async_track_time_interval(self.hass, self._sample, SAMPLE_INTERVAL))
+        # Close the day promptly after midnight, not only at the next sample.
+        self._unsubs.append(
+            async_track_time_change(self.hass, self._sample, hour=0, minute=0, second=30)
+        )
+        self.weather.sample(now)
         await self.async_update()
 
     async def async_stop(self) -> None:
@@ -130,10 +159,18 @@ class SprinklerManager:
         if self._wakeup:
             self._wakeup()
             self._wakeup = None
-        await self.store.async_save(self.controller.to_dict())
+        await self.store.async_save(self._state_to_save())
+
+    def _state_to_save(self) -> dict[str, Any]:
+        return {**self.controller.to_dict(), "weather_today": self.weather.to_dict()}
+
+    async def _sample(self, _now: datetime) -> None:
+        self.weather.sample(dt_util.utcnow())
+        await self.async_update()
 
     async def _minute(self, _now: datetime) -> None:
         # Use the same clock as async_update; the callback time may be slightly late.
+        await self.weather.async_refresh(dt_util.utcnow())
         for program_id in self.controller.check_schedules(dt_util.utcnow()):
             self.hass.bus.async_fire(
                 EVENT_PROGRAM_STARTED,
@@ -166,7 +203,7 @@ class SprinklerManager:
             )
         await self._apply_outputs(now)
         self._schedule_wakeup(now)
-        self.store.async_delay_save(self.controller.to_dict, 5)
+        self.store.async_delay_save(self._state_to_save, 5)
         async_dispatcher_send(self.hass, self.signal)
 
     async def _apply_outputs(self, now: datetime) -> None:
@@ -239,6 +276,11 @@ class SprinklerManager:
 
     async def async_set_rain_delay(self, hours: float) -> None:
         self.controller.set_rain_delay(dt_util.utcnow(), hours)
+        await self.async_update()
+
+    async def async_set_deficit(self, zone_ids: list[str], mm: float) -> None:
+        for zone_id in zone_ids:
+            self.controller.set_deficit(zone_id, mm)
         await self.async_update()
 
     async def async_set_value(self, setter: Callable[[], None]) -> None:

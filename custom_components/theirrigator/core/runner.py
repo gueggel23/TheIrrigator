@@ -87,6 +87,8 @@ class Runner:
     station_delay: int = 0  # seconds between zones of one group
     items: list[QueueItem] = field(default_factory=list)
     paused_until: datetime | None = None
+    # (zone_id, seconds) actually watered since the last drain; feeds the water balance.
+    watered: list[tuple[str, float]] = field(default_factory=list)
     _uids: itertools.count = field(default_factory=lambda: itertools.count(1))
 
     # ---- queries -------------------------------------------------------
@@ -188,6 +190,8 @@ class Runner:
 
         for i in self.items:
             if match(i):
+                if i.state is ItemState.RUNNING and i.start:
+                    self.watered.append((i.zone_id, (now - i.start).total_seconds()))
                 i.state = ItemState.DONE
                 i.end = now if i.start and i.start <= now else None
                 if i.end is None:
@@ -212,6 +216,7 @@ class Runner:
                 ItemState.DONE,
             )
             self.items.insert(self.items.index(i), done)
+            self.watered.append((i.zone_id, float(i.duration - left)))
             i.duration, i.state, i.start, i.end = left, ItemState.PENDING, None, None
             if left <= 0:
                 self.items.remove(i)
@@ -230,6 +235,8 @@ class Runner:
         for i in self.items:
             if i.state is ItemState.RUNNING and i.end and i.end <= now:
                 i.state = ItemState.DONE
+                if i.start:
+                    self.watered.append((i.zone_id, (i.end - i.start).total_seconds()))
                 events.append(Event("zone_finished", i.zone_id, i.program_id, i.end))
         if not self.is_paused(now):
             for i in self.items:

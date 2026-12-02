@@ -3,7 +3,14 @@
 from homeassistant.const import Platform
 
 DOMAIN = "theirrigator"
-PLATFORMS = [Platform.BUTTON, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH, Platform.VALVE]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SENSOR,
+    Platform.SWITCH,
+    Platform.VALVE,
+]
 
 CONF_ZONES = "zones"
 CONF_PROGRAMS = "programs"

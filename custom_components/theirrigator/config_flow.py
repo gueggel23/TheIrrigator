@@ -31,7 +31,25 @@ from .const import (
     DEFAULT_CONFIRM_TIMEOUT,
     DOMAIN,
 )
-from .core.models import ScheduleType, StartTime
+from .core.models import PLANT_PRESETS, ProgramMode, ScheduleType, StartTime, Zone
+from .weather import (
+    CONF_AUTO_WATER_LEVEL,
+    CONF_ELEVATION,
+    CONF_ETO_BASELINE,
+    CONF_HUMIDITY_SENSOR,
+    CONF_RADIATION_SENSOR,
+    CONF_RAIN_SENSOR,
+    CONF_RULES,
+    CONF_SKIP_RAIN,
+    CONF_SKIP_TEMP,
+    CONF_SKIP_WIND,
+    CONF_TEMP_SENSOR,
+    CONF_WEATHER,
+    CONF_WEATHER_ENTITY,
+    CONF_WIND_HEIGHT,
+    CONF_WIND_SENSOR,
+    parse_rules,
+)
 
 OUTPUT_DOMAINS = ["switch", "valve", "light", "input_boolean"]
 MASTER_IDS = ("m1", "m2")
@@ -86,7 +104,13 @@ class SprinklerConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(
                 title=user_input[CONF_NAME],
                 data={},
-                options={CONF_ZONES: [], CONF_PROGRAMS: [], CONF_MASTERS: [], CONF_SETTINGS: {}},
+                options={
+                    CONF_ZONES: [],
+                    CONF_PROGRAMS: [],
+                    CONF_MASTERS: [],
+                    CONF_SETTINGS: {},
+                    CONF_WEATHER: {},
+                },
             )
         return self.async_show_form(
             step_id="user",
@@ -109,10 +133,11 @@ class SprinklerOptionsFlow(OptionsFlow):
         if not hasattr(self, "_options"):
             src = self.config_entry.options
             self._options = {
-                CONF_ZONES: [dict(z) for z in src.get(CONF_ZONES, [])],
+                CONF_ZONES: [Zone.from_dict(z).to_dict() for z in src.get(CONF_ZONES, [])],
                 CONF_PROGRAMS: [dict(p) for p in src.get(CONF_PROGRAMS, [])],
                 CONF_MASTERS: [dict(m) for m in src.get(CONF_MASTERS, [])],
                 CONF_SETTINGS: dict(src.get(CONF_SETTINGS, {})),
+                CONF_WEATHER: dict(src.get(CONF_WEATHER, {})),
             }
         return self._options
 
@@ -134,7 +159,7 @@ class SprinklerOptionsFlow(OptionsFlow):
             menu += ["edit_zone", "remove_zones", "add_program"]
         if self._opts[CONF_PROGRAMS]:
             menu += ["edit_program", "remove_programs"]
-        menu += ["masters", "settings"]
+        menu += ["masters", "weather", "restrictions", "settings"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     # ---- zones -----------------------------------------------------------
@@ -147,6 +172,7 @@ class SprinklerOptionsFlow(OptionsFlow):
                 [m["id"] for m in self._opts[CONF_MASTERS]] if user_input["use_masters"] else []
             )
             known = {z["entity_id"] for z in self._opts[CONF_ZONES]}
+            preset = PLANT_PRESETS[user_input.get("plant", "lawn")]
             for entity_id in user_input["entities"]:
                 if entity_id in known:
                     continue
@@ -161,6 +187,7 @@ class SprinklerOptionsFlow(OptionsFlow):
                         "enabled": True,
                         "ignore_rain": False,
                         "masters": masters,
+                        **preset,
                     }
                 )
             return self._save()
@@ -174,6 +201,7 @@ class SprinklerOptionsFlow(OptionsFlow):
                     vol.Required("duration", default=10): _num(0.5, 1080, 0.5, "min"),
                     vol.Required("group", default="A"): str,
                     vol.Required("use_masters", default=True): bool,
+                    vol.Required("plant", default="lawn"): _choice([(k, k) for k in PLANT_PRESETS]),
                 }
             ),
         )
@@ -201,6 +229,15 @@ class SprinklerOptionsFlow(OptionsFlow):
                 group=user_input["group"].strip() or "A",
                 ignore_rain=user_input["ignore_rain"],
                 masters=user_input.get("masters", []),
+                kc=float(user_input["kc"]),
+                sun_factor=float(user_input["sun_factor"]),
+                rate=float(user_input["rate"]),
+                efficiency=float(user_input["efficiency"]) / 100,
+                capacity=float(user_input["capacity"]),
+                threshold=int(user_input["threshold"]),
+                max_duration=round(user_input["max_duration"] * 60),
+                moisture_entity=user_input.get("moisture_entity") or None,
+                moisture_target=user_input.get("moisture_target"),
             )
             return self._save()
         schema: dict[Any, Any] = {
@@ -211,6 +248,23 @@ class SprinklerOptionsFlow(OptionsFlow):
             vol.Required("duration", default=zone["duration"] / 60): _num(0.5, 1080, 0.5, "min"),
             vol.Required("group", default=zone["group"]): str,
             vol.Required("ignore_rain", default=zone["ignore_rain"]): bool,
+            vol.Required("kc", default=zone.get("kc", 0.8)): _num(0.1, 1.5, 0.05),
+            vol.Required("sun_factor", default=zone.get("sun_factor", 1.0)): _num(0.2, 1.5, 0.05),
+            vol.Required("rate", default=zone.get("rate", 15.0)): _num(0.5, 100, 0.5, "mm/h"),
+            vol.Required("efficiency", default=round(zone.get("efficiency", 0.8) * 100)): _num(
+                30, 100, 5, "%"
+            ),
+            vol.Required("capacity", default=zone.get("capacity", 20.0)): _num(2, 200, 1, "mm"),
+            vol.Required("threshold", default=zone.get("threshold", 50)): _num(10, 100, 5, "%"),
+            vol.Required("max_duration", default=zone.get("max_duration", 3600) / 60): _num(
+                1, 360, 1, "min"
+            ),
+            vol.Optional(
+                "moisture_entity", description={"suggested_value": zone.get("moisture_entity")}
+            ): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor")),
+            vol.Optional(
+                "moisture_target", description={"suggested_value": zone.get("moisture_target")}
+            ): _num(0, 100, 1, "%"),
         }
         if self._opts[CONF_MASTERS]:
             schema[vol.Optional("masters", default=zone["masters"])] = _choice(
@@ -298,6 +352,7 @@ class SprinklerOptionsFlow(OptionsFlow):
                     "start_times": starts,
                     "zones": {z: seconds for z in user_input["zones"]},
                     "use_weather": user_input["use_weather"],
+                    "mode": user_input["mode"],
                     "repeat_count": int(user_input["repeat_count"]),
                     "repeat_interval": int(user_input["repeat_interval"]),
                     "date_from": user_input.get("date_from") or None,
@@ -330,6 +385,9 @@ class SprinklerOptionsFlow(OptionsFlow):
                     "duration", default=(durations.pop() / 60 if len(durations) == 1 else 0)
                 ): _num(0, 1080, 0.5, "min"),
                 vol.Required("use_weather", default=current["use_weather"]): bool,
+                vol.Required("mode", default=current.get("mode", "fixed")): _choice(
+                    [(m.value, m.value) for m in ProgramMode]
+                ),
                 vol.Required("repeat_count", default=current["repeat_count"]): _num(0, 20),
                 vol.Required("repeat_interval", default=current["repeat_interval"]): _num(
                     0, 1440, 1, "min"
@@ -398,6 +456,88 @@ class SprinklerOptionsFlow(OptionsFlow):
                 -600, 600, 1, "s"
             )
         return self.async_show_form(step_id="masters", data_schema=vol.Schema(schema))
+
+    async def async_step_weather(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        w = self._opts[CONF_WEATHER]
+        sources = {
+            CONF_WEATHER_ENTITY: "weather",
+            CONF_TEMP_SENSOR: "sensor",
+            CONF_HUMIDITY_SENSOR: "sensor",
+            CONF_WIND_SENSOR: "sensor",
+            CONF_RADIATION_SENSOR: "sensor",
+            CONF_RAIN_SENSOR: "sensor",
+        }
+        if user_input is not None:
+            for key in sources:
+                w[key] = user_input.get(key) or None
+            w.update(
+                {
+                    CONF_WIND_HEIGHT: float(user_input[CONF_WIND_HEIGHT]),
+                    CONF_ELEVATION: user_input.get(CONF_ELEVATION),
+                    CONF_AUTO_WATER_LEVEL: user_input[CONF_AUTO_WATER_LEVEL],
+                    CONF_ETO_BASELINE: float(user_input[CONF_ETO_BASELINE]),
+                }
+            )
+            return self._save()
+        schema: dict[Any, Any] = {
+            vol.Optional(key, description={"suggested_value": w.get(key)}): sel.EntitySelector(
+                sel.EntitySelectorConfig(domain=domain)
+            )
+            for key, domain in sources.items()
+        }
+        schema[vol.Required(CONF_WIND_HEIGHT, default=w.get(CONF_WIND_HEIGHT, 10.0))] = _num(
+            1, 30, 0.5, "m"
+        )
+        schema[
+            vol.Optional(CONF_ELEVATION, description={"suggested_value": w.get(CONF_ELEVATION)})
+        ] = _num(-100, 5000, 1, "m")
+        schema[vol.Required(CONF_AUTO_WATER_LEVEL, default=w.get(CONF_AUTO_WATER_LEVEL, False))] = (
+            bool
+        )
+        schema[vol.Required(CONF_ETO_BASELINE, default=w.get(CONF_ETO_BASELINE, 5.0))] = _num(
+            1, 12, 0.1, "mm"
+        )
+        return self.async_show_form(step_id="weather", data_schema=vol.Schema(schema))
+
+    async def async_step_restrictions(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        w = self._opts[CONF_WEATHER]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                parse_rules(user_input.get(CONF_RULES, ""))
+            except ValueError:
+                errors[CONF_RULES] = "invalid_rules"
+            else:
+                w.update(
+                    {
+                        CONF_SKIP_RAIN: user_input.get(CONF_SKIP_RAIN),
+                        CONF_SKIP_TEMP: user_input.get(CONF_SKIP_TEMP),
+                        CONF_SKIP_WIND: user_input.get(CONF_SKIP_WIND),
+                        CONF_RULES: user_input.get(CONF_RULES, ""),
+                    }
+                )
+                return self._save()
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_SKIP_RAIN, description={"suggested_value": w.get(CONF_SKIP_RAIN)}
+                ): _num(0, 100, 0.5, "mm"),
+                vol.Optional(
+                    CONF_SKIP_TEMP, description={"suggested_value": w.get(CONF_SKIP_TEMP)}
+                ): _num(-20, 40, 0.5, "°C"),
+                vol.Optional(
+                    CONF_SKIP_WIND, description={"suggested_value": w.get(CONF_SKIP_WIND)}
+                ): _num(0, 200, 1, "km/h"),
+                vol.Optional(
+                    CONF_RULES, description={"suggested_value": w.get(CONF_RULES, "")}
+                ): sel.TextSelector(sel.TextSelectorConfig(multiline=True)),
+            }
+        )
+        return self.async_show_form(step_id="restrictions", data_schema=schema, errors=errors)
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import UnitOfLength
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -13,14 +14,22 @@ from homeassistant.util import dt as dt_util
 from . import SprinklerConfigEntry
 from .entity import SprinklerEntity
 
-STATUSES = ["disabled", "paused", "watering", "rain_delay", "idle"]
+STATUSES = ["disabled", "paused", "watering", "rain_delay", "blocked", "idle"]
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: SprinklerConfigEntry, add: AddConfigEntryEntitiesCallback
 ) -> None:
     m = entry.runtime_data
-    add([StatusSensor(m), RainDelaySensor(m), *(NextRunSensor(m, p) for p in m.programs)])
+    add(
+        [
+            StatusSensor(m),
+            RainDelaySensor(m),
+            EtoSensor(m),
+            *(NextRunSensor(m, p) for p in m.programs),
+            *(DeficitSensor(m, z) for z in m.zones),
+        ]
+    )
 
 
 class StatusSensor(SprinklerEntity, SensorEntity):
@@ -42,6 +51,8 @@ class StatusSensor(SprinklerEntity, SensorEntity):
             return "watering"
         if c.rain_delay_active(now):
             return "rain_delay"
+        if c.blocked:
+            return "blocked"
         return "idle"
 
     @property
@@ -80,3 +91,62 @@ class NextRunSensor(SprinklerEntity, SensorEntity):
     @property
     def native_value(self) -> datetime | None:
         return self.manager.controller.next_run(self.program_id, dt_util.utcnow())
+
+
+class EtoSensor(SprinklerEntity, SensorEntity):
+    """Reference evapotranspiration of the last finished day."""
+
+    _attr_translation_key = "eto"
+    _attr_native_unit_of_measurement = UnitOfLength.MILLIMETERS
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, manager) -> None:
+        super().__init__(manager, "eto")
+
+    @property
+    def native_value(self) -> float | None:
+        return self.manager.controller.last_eto
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        history = self.manager.controller.history
+        last = history[-1] if history else None
+        return {
+            "day": last.day if last else None,
+            "rain": last.rain if last else None,
+            "tmin": last.tmin if last else None,
+            "tmax": last.tmax if last else None,
+            "water_level_auto": self.manager.controller.config.auto_water_level,
+        }
+
+
+class DeficitSensor(SprinklerEntity, SensorEntity):
+    """Water missing in a zone's root zone (0 = soil full)."""
+
+    _attr_translation_key = "deficit"
+    _attr_native_unit_of_measurement = UnitOfLength.MILLIMETERS
+    _attr_device_class = SensorDeviceClass.PRECIPITATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, manager, zone_id: str) -> None:
+        super().__init__(manager, f"zone_{zone_id}_deficit")
+        self.zone_id = zone_id
+        self._attr_translation_placeholders = {"name": manager.zones[zone_id].name}
+
+    @property
+    def native_value(self) -> float:
+        return round(self.manager.controller.deficits.get(self.zone_id, 0.0), 2)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        c = self.manager.controller
+        zone = self.manager.zones[self.zone_id]
+        return {
+            "capacity": zone.capacity,
+            "trigger_at": round(zone.capacity * zone.threshold / 100, 1),
+            "needs_water": c.zone_needs_water(zone),
+            "balance_run_seconds": zone.seconds_for_mm(c.deficits.get(self.zone_id, 0.0)),
+            "moisture": c.moisture.get(self.zone_id),
+            "too_wet": c.zone_is_wet(zone),
+        }
