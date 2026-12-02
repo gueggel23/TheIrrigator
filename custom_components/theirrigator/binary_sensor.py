@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -15,7 +15,11 @@ from .entity import SprinklerEntity
 async def async_setup_entry(
     hass: HomeAssistant, entry: SprinklerConfigEntry, add: AddConfigEntryEntitiesCallback
 ) -> None:
-    add([RestrictionSensor(entry.runtime_data)])
+    m = entry.runtime_data
+    entities: list[BinarySensorEntity] = [RestrictionSensor(m)]
+    if m.flow_conf.get("flow_sensor"):
+        entities.append(FlowAlarmSensor(m))
+    add(entities)
 
 
 class RestrictionSensor(SprinklerEntity, BinarySensorEntity):
@@ -33,4 +37,29 @@ class RestrictionSensor(SprinklerEntity, BinarySensorEntity):
         return {
             "reasons": list(self.manager.controller.blocked),
             "forecast_rain_24h": self.manager.weather.forecast_rain,
+        }
+
+
+class FlowAlarmSensor(SprinklerEntity, BinarySensorEntity):
+    """On while a leak, high-flow or low-flow alarm is active."""
+
+    _attr_translation_key = "flow_alarm"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+
+    def __init__(self, manager) -> None:
+        super().__init__(manager, "flow_alarm")
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.manager.flow.alarms)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        zones = self.manager.zones
+        return {
+            "alarms": [
+                {**a.to_dict(), "names": [zones[z].name for z in a.zones if z in zones]}
+                for a in self.manager.flow.alarms.values()
+            ],
+            "flow": self.manager.flow.last_rate,
         }

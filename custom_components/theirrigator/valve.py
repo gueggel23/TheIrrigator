@@ -50,6 +50,8 @@ class ZoneValve(SprinklerEntity, ValveEntity):
             "default_duration": zone.duration,
             "enabled": zone.enabled,
             "remaining": runner.remaining(self.zone_id, dt_util.utcnow()),
+            "deficit": round(self.manager.controller.deficits.get(self.zone_id, 0.0), 1),
+            "expected_flow": self.manager.flow.learned.get(self.zone_id),
         }
         if item:
             attrs["program_id"] = item.program_id

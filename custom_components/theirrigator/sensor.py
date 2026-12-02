@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import UnitOfLength
+from homeassistant.const import UnitOfLength, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -30,6 +30,8 @@ async def async_setup_entry(
             *(DeficitSensor(m, z) for z in m.zones),
         ]
     )
+    if m.flow_conf.get("flow_sensor"):
+        add([VolumeSensor(m, None), *(VolumeSensor(m, z) for z in m.zones)])
 
 
 class StatusSensor(SprinklerEntity, SensorEntity):
@@ -143,10 +145,46 @@ class DeficitSensor(SprinklerEntity, SensorEntity):
         c = self.manager.controller
         zone = self.manager.zones[self.zone_id]
         return {
+            "zone_id": self.zone_id,
             "capacity": zone.capacity,
             "trigger_at": round(zone.capacity * zone.threshold / 100, 1),
             "needs_water": c.zone_needs_water(zone),
             "balance_run_seconds": zone.seconds_for_mm(c.deficits.get(self.zone_id, 0.0)),
             "moisture": c.moisture.get(self.zone_id),
             "too_wet": c.zone_is_wet(zone),
+        }
+
+
+class VolumeSensor(SprinklerEntity, SensorEntity):
+    """Water used by a zone (or in total), for the energy dashboard."""
+
+    _attr_device_class = SensorDeviceClass.WATER
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+    _attr_suggested_display_precision = 0
+
+    def __init__(self, manager, zone_id: str | None) -> None:
+        super().__init__(manager, f"zone_{zone_id}_volume" if zone_id else "total_volume")
+        self.zone_id = zone_id
+        if zone_id:
+            self._attr_translation_key = "zone_volume"
+            self._attr_translation_placeholders = {"name": manager.zones[zone_id].name}
+        else:
+            self._attr_translation_key = "total_volume"
+
+    @property
+    def native_value(self) -> float:
+        flow = self.manager.flow
+        value = flow.volume.get(self.zone_id, 0.0) if self.zone_id else flow.total_volume
+        return round(value, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if not self.zone_id:
+            return {"flow": self.manager.flow.last_rate}
+        flow = self.manager.flow
+        return {
+            "zone_id": self.zone_id,
+            "learned_flow": flow.learned.get(self.zone_id),
+            "learned_runs": flow.learn_count.get(self.zone_id, 0),
         }

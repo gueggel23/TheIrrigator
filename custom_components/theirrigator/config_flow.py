@@ -138,6 +138,7 @@ class SprinklerOptionsFlow(OptionsFlow):
                 CONF_MASTERS: [dict(m) for m in src.get(CONF_MASTERS, [])],
                 CONF_SETTINGS: dict(src.get(CONF_SETTINGS, {})),
                 CONF_WEATHER: dict(src.get(CONF_WEATHER, {})),
+                "flow": dict(src.get("flow", {})),
             }
         return self._options
 
@@ -159,7 +160,7 @@ class SprinklerOptionsFlow(OptionsFlow):
             menu += ["edit_zone", "remove_zones", "add_program"]
         if self._opts[CONF_PROGRAMS]:
             menu += ["edit_program", "remove_programs"]
-        menu += ["masters", "weather", "restrictions", "settings"]
+        menu += ["masters", "weather", "restrictions", "flow", "settings"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     # ---- zones -----------------------------------------------------------
@@ -538,6 +539,34 @@ class SprinklerOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="restrictions", data_schema=schema, errors=errors)
+
+    async def async_step_flow(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        f = self._opts["flow"]
+        if user_input is not None:
+            f.update(
+                {
+                    "flow_sensor": user_input.get("flow_sensor") or None,
+                    "tolerance": int(user_input["tolerance"]),
+                    "settle": int(user_input["settle"]),
+                    "leak_threshold": float(user_input["leak_threshold"]),
+                    "stop_on_high": user_input["stop_on_high"],
+                }
+            )
+            return self._save()
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    "flow_sensor", description={"suggested_value": f.get("flow_sensor")}
+                ): sel.EntitySelector(sel.EntitySelectorConfig(domain="sensor")),
+                vol.Required("tolerance", default=f.get("tolerance", 30)): _num(5, 200, 5, "%"),
+                vol.Required("settle", default=f.get("settle", 60)): _num(15, 600, 5, "s"),
+                vol.Required("leak_threshold", default=f.get("leak_threshold", 0.5)): _num(
+                    0.1, 50, 0.1, "L/min"
+                ),
+                vol.Required("stop_on_high", default=f.get("stop_on_high", True)): bool,
+            }
+        )
+        return self.async_show_form(step_id="flow", data_schema=schema)
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

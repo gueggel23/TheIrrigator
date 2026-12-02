@@ -6,8 +6,8 @@ Wasserlevel) läuft in HA. Die Ventile schaltet sie über vorhandene HA-Entität
 für **MySensors-Knoten** (`switch` mit S_SPRINKLER oder S_BINARY), aber auch ESPHome, Shelly,
 Zigbee oder `valve`-Entitäten.
 
-Stand: **Meilenstein 2 (Wetter und Wasserbilanz)**. Durchflussüberwachung, Kalender und
-Zisterne folgen in den nächsten Meilensteinen (siehe Plan-Dokument).
+Stand: **Meilenstein 3 (Überwachung)**. Zisterne, Verbrauchskosten und Saisonprofile folgen in
+Meilenstein 4 (siehe Plan-Dokument).
 
 ## Installation
 
@@ -50,6 +50,39 @@ Sonnenfaktor erhöht das Defizit, wirksamer Regen senkt es. Jeder Lauf zieht die
 * **Sperrregeln** halten geplante Läufe zurück, manuelle Starts nicht.
 * Bepflanzungs-Voreinstellungen: lawn, beds, shrubs, vegetables, drip.
 
+## Durchfluss und Leckerkennung (Meilenstein 3)
+
+Unter *Konfigurieren → Durchfluss und Leckerkennung* einen Durchflusssensor wählen (L/min, m³/h
+oder gal/min). Alle 15 Sekunden wird gemessen:
+
+* **Lernen:** Läuft eine Zone allein, wird ihr normaler Durchfluss gelernt (gleitender Mittelwert).
+  Nach Düsenwechsel mit `theirrigator.reset_flow` und `alarms_only: false` neu lernen lassen.
+* **Zu viel Durchfluss** (Rohrbruch, abgerissener Regner): Alarm, Reparaturhinweis, die Zonen
+  werden gestoppt (abschaltbar).
+* **Zu wenig Durchfluss** (Ventil öffnet nicht, Filter zu): Alarm und Reparaturhinweis.
+* **Leck:** Wasser fließt, obwohl alle Zonen zu sind.
+* **Verbrauch:** Liter je Zone und gesamt als Sensoren mit Geräteklasse *Wasser*, direkt im
+  Energie-Dashboard nutzbar.
+
+Ereignis `theirrigator_flow_alarm` mit `kind` (`high_flow`, `low_flow`, `leak`), Zonen und Messwerten.
+
+## Kalender und Karte
+
+`calendar.<name>_watering_schedule` zeigt alle geplanten Programmläufe mit berechnetem Ende
+(Gruppen, Wasserlevel und Wasserbilanz berücksichtigt) sowie die laufende Warteschlange.
+
+Die Lovelace-Karte wird automatisch geladen:
+
+```yaml
+type: custom:theirrigator-card
+entity: sensor.garten_status   # optional, sonst die erste Steuerung
+title: Garten                  # optional
+```
+
+Sie zeigt Status, Sperrgründe, Durchflussalarme, Wasserlevel, Programme mit nächstem Lauf und
+alle Zonen mit Restzeit und Defizit-Balken (Strich = Bewässerungsschwelle). Zonen lassen sich
+direkt starten und stoppen.
+
 ## Entitäten
 
 | Entität | Zweck |
@@ -65,11 +98,14 @@ Sonnenfaktor erhöht das Defizit, wirksamer Regen senkt es. Jeder Lauf zieht die
 | `sensor.<name>_<zone>_water_deficit` | Wasserdefizit der Zone in mm, Attribute: Schwelle, berechnete Laufzeit, Bodenfeuchte |
 | `sensor.<name>_eto_yesterday` | ETo des Vortags in mm, Attribute: Regen, Tmin, Tmax |
 | `binary_sensor.<name>_restricted` | Sperre aktiv, Attribut `reasons` |
+| `binary_sensor.<name>_flow_alarm` | Durchflussalarm, Attribut `alarms` |
+| `sensor.<name>_<zone>_water_used`, `sensor.<name>_total_water_used` | Wasserverbrauch in L, gelernter Durchfluss |
+| `calendar.<name>_watering_schedule` | geplante Läufe |
 
 ## Aktionen
 
 `theirrigator.run_program`, `run_zones`, `stop`, `pause`, `resume`, `set_rain_delay`,
-`set_water_deficit` (z. B. 0 nach Starkregen).
+`set_water_deficit` (z. B. 0 nach Starkregen), `reset_flow`.
 Zonen können als Zonen-Ventil, als Ausgangs-Entität oder per Name angegeben werden.
 `mode` ist `append` (hinten anstellen), `front` (vorne einreihen) oder `replace` (alles andere stoppen).
 
