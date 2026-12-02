@@ -83,7 +83,7 @@ async def test_learn_meter_and_alarm_high_flow(hass, entry, freezer):
     await run_zone(hass, freezer, "Rasen", 12)
     vol = hass.states.get("sensor.garten_rasen_water_used")
     assert vol.attributes["learned_flow"] == pytest.approx(12)
-    assert float(vol.state) == pytest.approx(60, abs=4)  # 5 min x 12 L/min
+    assert float(vol.state) == pytest.approx(60, abs=6)  # 5 min x 12 L/min, ±1 sample per edge
     assert hass.states.get("valve.garten_rasen").attributes["expected_flow"] == pytest.approx(12)
 
     events = []

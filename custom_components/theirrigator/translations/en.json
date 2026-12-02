@@ -24,7 +24,9 @@
           "settings": "Settings",
           "weather": "Weather and water balance",
           "restrictions": "Restrictions",
-          "flow": "Flow and leak detection"
+          "flow": "Flow and leak detection",
+          "source": "Water source and cost",
+          "season": "Season and allowed times"
         }
       },
       "add_zones": {
@@ -61,7 +63,8 @@
           "threshold": "Water when deficit reaches",
           "max_duration": "Max run time (balance)",
           "moisture_entity": "Soil moisture sensor",
-          "moisture_target": "Skip at or above moisture"
+          "moisture_target": "Skip at or above moisture",
+          "nominal_flow": "Nominal flow (for usage until learned)"
         }
       },
       "remove_zones": {
@@ -161,13 +164,37 @@
           "leak_threshold": "Leak alarm above (all zones closed)",
           "stop_on_high": "Stop zone on high flow"
         }
+      },
+      "source": {
+        "title": "Water source and cost",
+        "description": "Below the minimum level the cistern pump is replaced by the mains valve. Without a mains valve, watering stops. It switches back at minimum plus hysteresis.",
+        "data": {
+          "cistern_sensor": "Cistern level",
+          "min_level": "Minimum level",
+          "hysteresis": "Hysteresis",
+          "pump_master": "Master that is the cistern pump",
+          "mains_valve": "Mains switch-over valve",
+          "price": "Mains water price per m³"
+        }
+      },
+      "season": {
+        "title": "Season and allowed times",
+        "description": "Month factors scale programs that use the water level, e.g. `4:60, 5:80, 9:70`. No scheduled runs during winter (MM-DD). Allowed times limit scheduled starts, e.g. 18:00 to 10:00.",
+        "data": {
+          "month_factors": "Month factors in %",
+          "winter_from": "Winter from (MM-DD)",
+          "winter_to": "Winter until (MM-DD)",
+          "window_from": "Scheduled starts allowed from",
+          "window_to": "Scheduled starts allowed until"
+        }
       }
     },
     "error": {
       "invalid_start_times": "Invalid start time.",
       "invalid_mmdd": "Use MM-DD, e.g. 04-15.",
       "invalid_group_limits": "Use the form A=1, B=2.",
-      "invalid_rules": "Invalid rule. Use: entity operator value"
+      "invalid_rules": "Invalid rule. Use: entity operator value",
+      "invalid_month_factors": "Use month:percent, e.g. 4:60, 5:80"
     }
   },
   "entity": {
@@ -213,6 +240,27 @@
       },
       "total_volume": {
         "name": "Total water used"
+      },
+      "source": {
+        "name": "Water source",
+        "state": {
+          "cistern": "Cistern",
+          "mains": "Mains",
+          "empty": "Cistern empty",
+          "none": "No cistern"
+        }
+      },
+      "usage_total": {
+        "name": "Irrigation water"
+      },
+      "usage_cistern": {
+        "name": "Water from cistern"
+      },
+      "usage_mains": {
+        "name": "Water from mains"
+      },
+      "water_cost": {
+        "name": "Water cost"
       }
     },
     "switch": {
@@ -224,6 +272,9 @@
       },
       "zone_enabled": {
         "name": "{name} enabled"
+      },
+      "winter": {
+        "name": "Winter mode"
       }
     },
     "binary_sensor": {
@@ -403,6 +454,24 @@
         "alarms_only": {
           "name": "Alarms only",
           "description": "Keep learned flows, only clear alarms."
+        }
+      }
+    },
+    "start_grow_in": {
+      "name": "Start grow-in",
+      "description": "Water new seed or turf little and often for some days (half root depth, 20 % trigger). 0 days ends it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed with several controllers."
+        },
+        "zones": {
+          "name": "Zones",
+          "description": "Zones with new planting."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Length of the grow-in period."
         }
       }
     }

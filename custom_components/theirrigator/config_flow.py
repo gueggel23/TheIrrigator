@@ -32,6 +32,7 @@ from .const import (
     DOMAIN,
 )
 from .core.models import PLANT_PRESETS, ProgramMode, ScheduleType, StartTime, Zone
+from .core.season import format_month_factors, parse_mmdd, parse_month_factors
 from .weather import (
     CONF_AUTO_WATER_LEVEL,
     CONF_ELEVATION,
@@ -139,6 +140,8 @@ class SprinklerOptionsFlow(OptionsFlow):
                 CONF_SETTINGS: dict(src.get(CONF_SETTINGS, {})),
                 CONF_WEATHER: dict(src.get(CONF_WEATHER, {})),
                 "flow": dict(src.get("flow", {})),
+                "source": dict(src.get("source", {})),
+                "season": dict(src.get("season", {})),
             }
         return self._options
 
@@ -160,7 +163,7 @@ class SprinklerOptionsFlow(OptionsFlow):
             menu += ["edit_zone", "remove_zones", "add_program"]
         if self._opts[CONF_PROGRAMS]:
             menu += ["edit_program", "remove_programs"]
-        menu += ["masters", "weather", "restrictions", "flow", "settings"]
+        menu += ["masters", "weather", "restrictions", "flow", "source", "season", "settings"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     # ---- zones -----------------------------------------------------------
@@ -239,6 +242,7 @@ class SprinklerOptionsFlow(OptionsFlow):
                 max_duration=round(user_input["max_duration"] * 60),
                 moisture_entity=user_input.get("moisture_entity") or None,
                 moisture_target=user_input.get("moisture_target"),
+                nominal_flow=user_input.get("nominal_flow"),
             )
             return self._save()
         schema: dict[Any, Any] = {
@@ -266,6 +270,9 @@ class SprinklerOptionsFlow(OptionsFlow):
             vol.Optional(
                 "moisture_target", description={"suggested_value": zone.get("moisture_target")}
             ): _num(0, 100, 1, "%"),
+            vol.Optional(
+                "nominal_flow", description={"suggested_value": zone.get("nominal_flow")}
+            ): _num(0.1, 500, 0.1, "L/min"),
         }
         if self._opts[CONF_MASTERS]:
             schema[vol.Optional("masters", default=zone["masters"])] = _choice(
@@ -567,6 +574,89 @@ class SprinklerOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="flow", data_schema=schema)
+
+    async def async_step_source(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        src = self._opts["source"]
+        if user_input is not None:
+            src.update(
+                {
+                    "cistern_sensor": user_input.get("cistern_sensor") or None,
+                    "min_level": float(user_input["min_level"]),
+                    "hysteresis": float(user_input["hysteresis"]),
+                    "pump_master": user_input.get("pump_master") or None,
+                    "mains_valve": user_input.get("mains_valve") or None,
+                    "price": float(user_input.get("price") or 0),
+                }
+            )
+            return self._save()
+        schema: dict[Any, Any] = {
+            vol.Optional(
+                "cistern_sensor", description={"suggested_value": src.get("cistern_sensor")}
+            ): sel.EntitySelector(sel.EntitySelectorConfig(domain=["sensor", "input_number"])),
+            vol.Required("min_level", default=src.get("min_level", 15)): _num(0, 100000, 1),
+            vol.Required("hysteresis", default=src.get("hysteresis", 5)): _num(0, 100000, 1),
+        }
+        if self._opts[CONF_MASTERS]:
+            schema[
+                vol.Optional("pump_master", description={"suggested_value": src.get("pump_master")})
+            ] = _choice(self._master_choices())
+        schema[
+            vol.Optional("mains_valve", description={"suggested_value": src.get("mains_valve")})
+        ] = sel.EntitySelector(sel.EntitySelectorConfig(domain=OUTPUT_DOMAINS))
+        schema[vol.Optional("price", default=src.get("price", 0))] = _num(0, 100, 0.01)
+        return self.async_show_form(step_id="source", data_schema=vol.Schema(schema))
+
+    async def async_step_season(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        season = self._opts["season"]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                factors = parse_month_factors(user_input.get("month_factors", ""))
+            except ValueError:
+                errors["month_factors"] = "invalid_month_factors"
+            for key in ("winter_from", "winter_to"):
+                try:
+                    parse_mmdd(user_input.get(key))
+                except ValueError:
+                    errors[key] = "invalid_mmdd"
+            for key in ("window_from", "window_to"):
+                if user_input.get(key):
+                    try:
+                        StartTime.parse(user_input[key])
+                    except ValueError:
+                        errors[key] = "invalid_start_times"
+            if not errors:
+                season.update(
+                    {
+                        "month_factors": factors,
+                        "winter_from": parse_mmdd(user_input.get("winter_from")),
+                        "winter_to": parse_mmdd(user_input.get("winter_to")),
+                        "window_from": user_input.get("window_from") or None,
+                        "window_to": user_input.get("window_to") or None,
+                    }
+                )
+                return self._save()
+
+        def suggested(key: str) -> dict[str, Any]:
+            return {"suggested_value": season.get(key)}
+
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    "month_factors",
+                    description={
+                        "suggested_value": format_month_factors(
+                            season.get("month_factors") or [100] * 12
+                        )
+                    },
+                ): str,
+                vol.Optional("winter_from", description=suggested("winter_from")): str,
+                vol.Optional("winter_to", description=suggested("winter_to")): str,
+                vol.Optional("window_from", description=suggested("window_from")): str,
+                vol.Optional("window_to", description=suggested("window_to")): str,
+            }
+        )
+        return self.async_show_form(step_id="season", data_schema=schema, errors=errors)
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None

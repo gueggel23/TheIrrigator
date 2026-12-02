@@ -105,6 +105,7 @@ class Zone:
     max_duration: int = 3600  # cap for one balance run, seconds
     moisture_entity: str | None = None
     moisture_target: float | None = None  # skip the zone at or above this %
+    nominal_flow: float | None = None  # L/min, used for usage when nothing was learned
 
     def seconds_for_mm(self, mm: float) -> int:
         """Run time that delivers `mm` to the root zone."""
@@ -134,6 +135,7 @@ class Zone:
             "max_duration": self.max_duration,
             "moisture_entity": self.moisture_entity,
             "moisture_target": self.moisture_target,
+            "nominal_flow": self.nominal_flow,
         }
 
     @classmethod
@@ -157,6 +159,9 @@ class Zone:
             moisture_entity=data.get("moisture_entity") or None,
             moisture_target=(
                 float(data["moisture_target"]) if data.get("moisture_target") is not None else None
+            ),
+            nominal_flow=(
+                float(data["nominal_flow"]) if data.get("nominal_flow") is not None else None
             ),
         )
 

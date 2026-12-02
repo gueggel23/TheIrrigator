@@ -53,6 +53,13 @@ SCHEMA_PAUSE = vol.Schema(
     {**BASE, vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(0, 1440))}
 )
 SCHEMA_PLAIN = vol.Schema(BASE)
+SCHEMA_GROW_IN = vol.Schema(
+    {
+        **BASE,
+        vol.Required("zones"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Required("days"): vol.All(vol.Coerce(int), vol.Range(0, 120)),
+    }
+)
 SCHEMA_RESET_FLOW = vol.Schema(
     {
         **BASE,
@@ -165,7 +172,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         zones = _zone_ids(hass, m, call.data.get("zones", [])) or None
         await m.async_flow_reset(zones, call.data["alarms_only"])
 
+    async def start_grow_in(call: ServiceCall) -> None:
+        m = _manager(hass, call)
+        await m.async_grow_in(_zone_ids(hass, m, call.data["zones"]), call.data["days"])
+
     for name, handler, schema in (
+        ("start_grow_in", start_grow_in, SCHEMA_GROW_IN),
         ("reset_flow", reset_flow, SCHEMA_RESET_FLOW),
         ("set_water_deficit", set_water_deficit, SCHEMA_DEFICIT),
         ("run_program", run_program, SCHEMA_RUN_PROGRAM),

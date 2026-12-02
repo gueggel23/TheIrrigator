@@ -7,6 +7,7 @@ from typing import Any
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import SprinklerConfigEntry
 from .entity import SprinklerEntity
@@ -30,12 +31,12 @@ class RestrictionSensor(SprinklerEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return bool(self.manager.controller.blocked)
+        return bool(self.manager.controller.block_reasons(dt_util.utcnow()))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
-            "reasons": list(self.manager.controller.blocked),
+            "reasons": self.manager.controller.block_reasons(dt_util.utcnow()),
             "forecast_rain_24h": self.manager.weather.forecast_rain,
         }
 

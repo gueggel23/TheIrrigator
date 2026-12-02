@@ -9,6 +9,8 @@ const T = {
     run: "Start", open: "läuft", queued: "wartet", closed: "", level: "Wasserlevel",
     deficit: "Defizit", flowAlarm: "Durchflussalarm", none: "kein Termin", eto: "ETo gestern",
     notFound: "Keine TheIrrigator-Steuerung gefunden. Bitte `entity` auf den Status-Sensor setzen.",
+    src_cistern: "Zisterne", src_mains: "Netzwasser", src_empty: "Zisterne leer", src_none: "",
+    cost: "Wasserkosten", winter: "Winterbetrieb",
   },
   en: {
     idle: "Idle", watering: "Watering", paused: "Paused", rain_delay: "Rain delay",
@@ -17,6 +19,8 @@ const T = {
     run: "Run", open: "running", queued: "queued", closed: "", level: "Water level",
     deficit: "Deficit", flowAlarm: "Flow alarm", none: "nothing planned", eto: "ETo yesterday",
     notFound: "No TheIrrigator controller found. Set `entity` to its status sensor.",
+    src_cistern: "Cistern", src_mains: "Mains", src_empty: "Cistern empty", src_none: "",
+    cost: "Water cost", winter: "Winter mode",
   },
 };
 
@@ -87,6 +91,9 @@ class TheIrrigatorCard extends HTMLElement {
       runButtons: by("run_program"),
       nextRuns: by("next_run"),
       stop: by("stop_all")[0],
+      source: by("source")[0],
+      cost: by("water_cost")[0],
+      winter: by("winter")[0],
       valves,
       deficits,
     };
@@ -180,6 +187,9 @@ class TheIrrigatorCard extends HTMLElement {
         ${alarms.map((a) => `<div class="warn err">${esc(this._t("flowAlarm"))}: ${esc(a.kind)} ${esc((a.names || []).join(", "))} (${esc(a.measured)} L/min)</div>`).join("")}
         <div class="meta">
           ${level ? `<span>${esc(this._t("level"))}: ${esc(level.state)} %</span>` : ""}
+          ${st(c.source) ? `<span>${esc(this._t("src_" + st(c.source).state))}${st(c.source).attributes.cistern_level != null ? ` (${esc(st(c.source).attributes.cistern_level)})` : ""}</span>` : ""}
+          ${st(c.cost) && Number(st(c.cost).state) > 0 ? `<span>${esc(this._t("cost"))}: ${esc(Number(st(c.cost).state).toFixed(2))} ${esc(st(c.cost).attributes.unit_of_measurement || "")}</span>` : ""}
+          ${st(c.winter) && st(c.winter).attributes.winter_now ? `<span>❄ ${esc(this._t("winter"))}</span>` : ""}
           ${eto && eto.state !== "unknown" ? `<span>${esc(this._t("eto"))}: ${esc(Number(eto.state).toFixed(1))} mm</span>` : ""}
         </div>
         <div class="actions">
