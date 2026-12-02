@@ -7,6 +7,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.theirrigator.const import DOMAIN
@@ -122,11 +123,16 @@ async def test_valve_open_and_water_level(hass, entry, freezer):
     await hass.async_block_till_done()
     assert on(hass, "input_boolean.z1")
     # Manual zone run uses the zone default (60 s), not the water level.
-    assert hass.states.get("valve.garten_rasen").attributes["remaining"] == 60
+    attrs = hass.states.get("valve.garten_rasen").attributes
+    assert attrs["remaining"] == 60
+    # The card counts down from the absolute end time between state updates.
+    ends_at = dt_util.parse_datetime(attrs["ends_at"])
+    assert (ends_at - dt_util.utcnow()).total_seconds() == pytest.approx(60, abs=1)
     await hass.services.async_call(
         "valve", "close_valve", {"entity_id": "valve.garten_rasen"}, blocking=True
     )
     await hass.async_block_till_done()
+    assert "ends_at" not in hass.states.get("valve.garten_rasen").attributes
     assert not on(hass, "input_boolean.z1")
     await tick(hass, freezer, 90)  # 06:00 program at 50 %
     assert hass.states.get("valve.garten_rasen").attributes["remaining"] == 15

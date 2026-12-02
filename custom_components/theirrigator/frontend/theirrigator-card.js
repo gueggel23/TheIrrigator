@@ -58,6 +58,26 @@ class TheIrrigatorCard extends HTMLElement {
     this._render();
   }
 
+  connectedCallback() {
+    // HA only pushes a new state when something changes, so the remaining
+    // time is counted down here from the absolute end time.
+    if (!this._timer) this._timer = setInterval(() => this._tick(), 1000);
+    this._tick();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    this._timer = undefined;
+  }
+
+  _tick() {
+    if (!this.shadowRoot) return;
+    const now = Date.now();
+    for (const el of this.shadowRoot.querySelectorAll("[data-ends]")) {
+      el.textContent = `${this._t("open")} ${mmss((Number(el.dataset.ends) - now) / 1000)}`;
+    }
+  }
+
   _t(key) {
     const lang = (this._hass && this._hass.language || "en").startsWith("de") ? "de" : "en";
     return T[lang][key] ?? key;
@@ -135,7 +155,9 @@ class TheIrrigatorCard extends HTMLElement {
       const open = v.state === "open";
       const queued = !open && a.queued;
       let info = "";
-      if (open) info = `${this._t("open")} ${mmss(a.remaining)}`;
+      // Prefer the absolute end time; fall back to the snapshot for older backends.
+      const ends = open && a.ends_at ? Date.parse(a.ends_at) : NaN;
+      if (open) info = `${this._t("open")} ${mmss(Number.isNaN(ends) ? a.remaining : (ends - now) / 1000)}`;
       else if (queued) info = `${this._t("queued")} ${new Date(a.queued).toLocaleTimeString(hass.language, { hour: "2-digit", minute: "2-digit" })}`;
       const d = c.deficits[a.zone_id];
       const cap = d ? d.attributes.capacity : 0;
@@ -148,7 +170,7 @@ class TheIrrigatorCard extends HTMLElement {
         <button class="dot" data-action="${open || queued ? "close" : "open"}" data-entity="${esc(id)}"
           title="${open ? "close" : "open"}">${open ? "■" : "▶"}</button>
         <span class="name">${esc(a.friendly_name?.replace(title, "").trim() || id)}</span>
-        <span class="muted">${esc(info)}</span>${bar}</div>`;
+        <span class="muted"${Number.isNaN(ends) ? "" : ` data-ends="${ends}"`}>${esc(info)}</span>${bar}</div>`;
     }).join("");
 
     const reasons = restricted && restricted.state === "on" ? restricted.attributes.reasons || [] : [];
